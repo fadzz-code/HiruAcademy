@@ -703,6 +703,14 @@
   border-radius: 12px;
   gap: 12px;
 }
+.tryout-runner-polished[data-tryout-format="flexible"] .learning-question-card fieldset label {
+  min-height: 52px;
+  padding: 8px 10px;
+}
+.tryout-runner-polished[data-tryout-format="flexible"] .learning-question-card .tryout-option-letter {
+  flex-basis: 32px;
+  height: 32px;
+}
 .tryout-runner-polished .learning-question-card fieldset label.selected {
   border-color: var(--orange-dark);
   background: #fff7ef;

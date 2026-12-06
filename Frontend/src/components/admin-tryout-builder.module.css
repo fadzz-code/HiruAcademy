@@ -106,15 +106,18 @@
 }
 .accessBadge { display: inline-flex; padding: 6px 10px; border-radius: 999px; background: var(--soft); color: var(--navy); font-weight: 700; white-space: nowrap; }
 .summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 360px; white-space: normal; }
-.packageFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.packageFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .packageFields > fieldset { grid-column: 1 / -1; min-width: 0; }
-.timingFields { display:grid; gap:16px; padding:16px; border:1px solid #dfe2e8; border-radius:12px; background:#f9f9ff; }
+.timingFields { display:grid; gap:10px; margin:0; padding:10px 12px 12px; border:1px solid #dfe2e8; border-radius:12px; background:#f9f9ff; }
 .timingFields legend { padding:0 6px; font-weight:800; }
 .timingFields p { margin:0; color:#526078; font-size:13px; }
-.timingCards { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
-.timingCard { display:grid; align-content:start; gap:8px; min-width:0; padding:14px; border:1px solid #dfe2e8; border-radius:10px; background:#fff; }
-.timingCard strong { min-height:2.8em; }
-.timingFields input { width:100%; min-height:44px; }
+.timingCards { display:grid; grid-template-columns:minmax(0, 1fr); gap:10px; }
+.timingCards[data-sessions="2"] { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.timingCards[data-sessions="3"] { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+.timingCard { display:grid; align-content:start; gap:10px; min-width:0; padding:12px; border:1px solid #dfe2e8; border-radius:10px; background:#fff; }
+.timingCards[data-sessions="3"] .timingCard strong { min-height:2.8em; }
+.sessionToggle { display:flex; align-items:center; gap:8px; width:fit-content; min-height:44px; cursor:pointer; }
+.sessionToggle input[type="checkbox"] { flex:none; width:18px; height:18px; min-height:0; margin:0; accent-color:#954900; }
 .timingBreak { display:grid; grid-template-columns:minmax(180px, 1fr) 2fr; align-items:center; gap:12px; }
 .timingSummary { display:grid; gap:8px; margin:0; padding-top:12px; border-top:1px solid #dfe2e8; }
 .timingSummary > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; }
@@ -122,8 +125,8 @@
 .timingSummary dd { margin:0; text-align:right; white-space:nowrap; }
 .timingSummary > div:last-child { font-weight:800; color:#172033; }
 @media (max-width: 1023px) {
-  .timingCards, .timingBreak { grid-template-columns:minmax(0, 1fr); }
-  .timingCard strong { min-height:0; }
+  .timingCards[data-sessions], .timingBreak { grid-template-columns:minmax(0, 1fr); }
+  .timingCards[data-sessions="3"] .timingCard strong { min-height:0; }
 }
 @media (max-width: 639px) {
   .filters { flex-basis: 100%; flex-direction: column; align-items: stretch; }
@@ -302,8 +305,8 @@
 
 /* Dialog owns header/body/footer; only body scrolls. */
 :global(.admin-shell) .packageDialog { width:min(740px,calc(100vw - 32px)); max-height:90dvh; display:flex; flex-direction:column; overflow:hidden; }
-.packageDialog > :global(header), .packageDialog > :global(footer) { flex:none; }
-.packageDialog > :global(.admin-dialog-content) { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+.packageDialog:global(.admin-dialog) > :global(header), .packageDialog:global(.admin-dialog) > :global(footer) { flex:none; padding:12px 16px; }
+.packageDialog:global(.admin-dialog) > :global(.admin-dialog-content) { flex:1 1 auto; min-height:0; padding:14px 16px; overflow-y:auto; overscroll-behavior:contain; }
 .packageDialog > :global(footer) { justify-content:flex-end; flex-wrap:wrap; border-top:1px solid #dfe2e8; }
 .packageDialog :global(.button) { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; }
 .packageDialog :global(header > button) { font-size:0; width:44px; height:44px; }
@@ -313,11 +316,13 @@
 .groupText { display:grid; gap:8px; min-width:0; }
 .groupText :global([contenteditable]) { min-height:160px; }
 .groupCount { max-width:320px; }
-.packageForm { display:grid; gap:20px; min-width:0; margin:0; }
+.packageForm { display:grid; gap:14px; min-width:0; margin:0; }
+.packageForm p { margin:0; }
+.packageFields > p { grid-column:1 / -1; }
 .packageForm *, .packageForm *::before { box-sizing:border-box; }
 .packageForm .packageFields { width:100%; min-width:0; }
 .packageForm :global(.admin-field) { display:grid; align-content:start; gap:8px; min-width:0; font-size:13px; }
-.packageForm input, .packageForm select { width:100%; min-width:0; min-height:44px; padding:10px 12px; border:1px solid #dfe2e8; border-radius:10px; background:#fff; color:#172033; font:inherit; }
+.packageForm input:not([type="checkbox"], [type="radio"]), .packageForm select { width:100%; min-width:0; min-height:44px; padding:10px 12px; border:1px solid #dfe2e8; border-radius:10px; background:#fff; color:#172033; font:inherit; }
 .formHeading { grid-column:1 / -1; margin:0; font-size:16px; font-weight:800; }
 .sectionPassingFields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; min-width:0; max-width:none; margin:0; padding:0; border:0; border-radius:0; }
 .sectionPassingFields legend { margin-bottom:12px; padding:0; font-size:13px; font-weight:700; }

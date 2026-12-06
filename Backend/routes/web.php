@@ -265,6 +265,7 @@ Route::prefix('api')->middleware(['throttle:api', AuthenticateSession::class])->
         });
         Route::prefix('try-outs')->group(function () {
             Route::get('/', [StudentTryOutController::class, 'index']);
+            Route::get('programs', [StudentTryOutController::class, 'programs']);
             Route::get('{tryOut}', [StudentTryOutController::class, 'show']);
             Route::get('{tryOut}/history', [StudentTryOutController::class, 'history']);
             Route::post('{tryOut}/attempts', [StudentTryOutController::class, 'start'])->name('assessment.tryout.start');

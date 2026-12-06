@@ -9,7 +9,7 @@ import type { Offer } from "@/lib/commercial-api";
 import styles from "./admin-programs.module.css";
 
 type Program = { id: number; name: string; slug: string; description: string | null; family: string; free_preview?: boolean; sort_order: number; show_on_programs: boolean; status: "draft" | "active" | "inactive" };
-type Draft = Omit<Program, "id" | "family"> & { id?: number; plan_code?: Offer["plan_code"] | "free" | ""; duration_months?: string; base_price?: string };
+type Draft = Omit<Program, "id"> & { id?: number; plan_code?: Offer["plan_code"] | "free" | ""; duration_months?: string; base_price?: string };
 
 export function AdminPrograms() {
   const { data: rows, loading, error, reload } = useContent<Program>("/api/admin/programs");
@@ -52,11 +52,11 @@ export function AdminPrograms() {
     const offer = candidates.find(item => item.status === "active" && item.plan_code === "sensei") ?? candidates.find(item => item.status === "active") ?? candidates[0];
     const originalPlan = rows.find(item => item.id === id)?.free_preview ? "free" : offer?.plan_code ?? "";
     const commercialChanged = !id || draft.plan_code !== originalPlan || (draft.plan_code !== "free" && (Number(draft.duration_months) !== offer?.duration_months || Number(draft.base_price) !== offer?.base_price));
-    void mutate(`/api/admin/programs${id ? `/${id}` : ""}`, id ? "PATCH" : "POST", { name, description, show_on_programs, sort_order: sort_order - 1, ...(id ? { status } : { slug }), ...(commercialChanged ? { plan_code: draft.plan_code, ...(draft.plan_code !== "free" ? { duration_months: Number(draft.duration_months), base_price: Number(draft.base_price) } : {}) } : {}) });
+    void mutate(`/api/admin/programs${id ? `/${id}` : ""}`, id ? "PATCH" : "POST", { name, description, show_on_programs, sort_order: sort_order - 1, ...(id ? { status } : { slug, family: draft.family }), ...(commercialChanged ? { plan_code: draft.plan_code, ...(draft.plan_code !== "free" ? { duration_months: Number(draft.duration_months), base_price: Number(draft.base_price) } : {}) } : {}) });
   }
 
   return <section className={styles.workspace}>
-    <div className={styles.toolbar}><h2>Daftar program</h2><button type="button" className="button button-primary" disabled={busy || loading || Boolean(error)} onClick={() => { setMessage(""); setDraft({ name: "", slug: "", description: "", sort_order: rows.length + 1, status: "draft", show_on_programs: true, plan_code: "", duration_months: "", base_price: "" }); }}>+ Tambah Program</button></div>
+    <div className={styles.toolbar}><h2>Daftar program</h2><button type="button" className="button button-primary" disabled={busy || loading || Boolean(error)} onClick={() => { setMessage(""); setDraft({ name: "", slug: "", family: "interview", description: "", sort_order: rows.length + 1, status: "draft", show_on_programs: true, plan_code: "", duration_months: "", base_price: "" }); }}>+ Tambah Program</button></div>
     {error && <p className={styles.alert} role="alert">{error} <button type="button" onClick={reload}>Coba lagi</button></p>}
     {message && <p className={styles.alert} role="alert">{message}</p>}
     <AdminDataTable caption="Daftar Program" loading={loading} rows={rows} rowKey={row => String(row.id)} columns={[
@@ -71,6 +71,7 @@ export function AdminPrograms() {
     <AdminDialog open={Boolean(draft)} title={draft?.id ? "Edit Program" : "Tambah Program"} close={() => { if (!busy) setDraft(null); }}>
       {draft && <form className="admin-prototype-form" onSubmit={save}>
         <label className="admin-field">Nama program<input required maxLength={255} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
+        {!draft.id && <label className="admin-field">Jenis program<select value={draft.family} onChange={event => setDraft({ ...draft, family: event.target.value })}><option value="interview">Program lain (tanpa katalog Try Out)</option><option value="ssw">SSW</option></select></label>}
         <label className="admin-field">Deskripsi / informasi program<textarea maxLength={10000} value={draft.description ?? ""} onChange={event => setDraft({ ...draft, description: event.target.value })} /></label>
         <label className="admin-field">Urutan<input required type="number" min={1} max={draft.id ? rows.length : rows.length + 1} step={1} value={draft.sort_order} onChange={event => setDraft({ ...draft, sort_order: Number(event.target.value) })} /></label>
         <label className="admin-field">Status<select disabled={!draft.id} value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as Program["status"] })}><option value="draft">Draft</option><option value="active">Aktif</option><option value="inactive">Nonaktif</option></select></label>

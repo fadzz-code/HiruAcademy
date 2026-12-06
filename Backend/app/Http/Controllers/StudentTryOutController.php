@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Resources\LearningProgramResource;
+use App\Models\Program;
 use App\Models\TryOut;
 use App\Models\TryOutAttempt;
 use App\Models\TryOutCollection;
@@ -16,7 +18,7 @@ class StudentTryOutController extends Controller
     {
         abort_unless($request->user()?->role === 'student' && $request->user()?->account_status === 'active', 403);
         $filters = $request->validate([
-            'program' => ['sometimes', ...TryOut::CATALOG_RULES],
+            'program' => ['sometimes', ...TryOut::catalogRules()],
             'package' => ['sometimes', 'required', 'regex:/^[1-9][0-9]{0,17}$/D'],
         ]);
         $items = TryOut::forCatalog($filters['program'] ?? null)->where('status', 'published')
@@ -28,6 +30,14 @@ class StudentTryOutController extends Controller
             ->values();
 
         return response()->json(['data' => $items->map(fn ($tryOut) => $content->payload($tryOut) + ['can_access' => $attempts->canAccess($request->user(), $tryOut)])]);
+    }
+
+    public function programs(Request $request, ChapterAccessPolicy $access)
+    {
+        abort_unless($request->user()?->role === 'student' && $request->user()?->account_status === 'active', 403);
+
+        return response()->json(['data' => LearningProgramResource::collection($access->scopePrograms(Program::forTryOut(), $request->user())
+            ->orderBy('sort_order')->orderBy('id')->get())]);
     }
 
     public function show(Request $request, TryOut $tryOut, TryOutAttemptService $attempts, TryOutService $content)

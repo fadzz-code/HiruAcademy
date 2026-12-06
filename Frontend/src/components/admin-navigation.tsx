@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { BrandLogo } from "@/components/brand-logo";
 import { adminGroups } from "@/lib/admin-console";
 import { useLearningRequest } from "@/components/learning-hooks";
-import { findTryOutCatalogProgram, loadActiveTryOutPrograms, tryOutCatalogPath, tryOutCatalogPrograms } from "@/lib/tryout-programs";
+import { findTryOutCatalogProgram, loadAdminTryOutPrograms, tryOutCatalogPath, tryOutCatalogPrograms } from "@/lib/tryout-programs";
 
 const tryOutPath = "/admin/try-out";
 
@@ -25,7 +25,7 @@ export function AdminNavigation({ current }: { current: string }) {
   const tryOutCurrent = isActive(pathname, tryOutPath);
   const [tryOutToggle, setTryOutToggle] = useState<{ path: string; open: boolean }>();
   const tryOutOpen = tryOutToggle?.path === pathname ? tryOutToggle.open : tryOutCurrent;
-  const loadPrograms = useCallback((signal: AbortSignal) => tryOutOpen ? loadActiveTryOutPrograms(signal) : Promise.resolve([]), [tryOutOpen]);
+  const loadPrograms = useCallback((signal: AbortSignal) => tryOutOpen ? loadAdminTryOutPrograms(signal).then(programs => programs.filter(program => program.status !== "draft")) : Promise.resolve([]), [tryOutOpen]);
   const tryOutPrograms = useLearningRequest(loadPrograms, `admin-tryout-navigation-${tryOutOpen}`);
   const activeTryOut = tryOutCurrent ? findTryOutCatalogProgram(tryOutPrograms.data ?? [], pathname.slice(tryOutPath.length + 1))?.scope : undefined;
   const router = useRouter();

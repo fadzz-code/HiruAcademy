@@ -37,7 +37,7 @@ async function createPackage(page: Page, title: string, name: string, sessions: 
     await toggle.uncheck();
     await expect(form.getByLabel(/Durasi istirahat/)).toHaveCount(0);
     if (sessions === 2) await toggle.check();
-    for (let n = 1; n <= sessions; n++) await form.getByLabel(`Sesi ${n}`, { exact: true }).fill("1");
+    for (let n = 1; n <= sessions; n++) await form.getByLabel(`Sesi ${n}: Nilai minimum lulus`, { exact: true }).fill("1");
   }
   for (let n = 1; n <= sessions; n++) await form.getByLabel(new RegExp(`^Sesi ${n}.*Durasi pengerjaan`)).fill("5");
   if (sessions > 1) await form.getByLabel(/Durasi istirahat/).fill("1");

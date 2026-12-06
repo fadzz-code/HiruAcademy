@@ -25,7 +25,7 @@ class AdminTryOutController extends Controller
 
     private function collectionsResponse(Request $request, int $status = 200)
     {
-        $program = $request->validate(['program' => ['sometimes', ...TryOut::CATALOG_RULES]])['program'] ?? null;
+        $program = $request->validate(['program' => ['sometimes', ...TryOut::catalogRules()]])['program'] ?? null;
         $groups = TryOut::query()->forCatalog($program)->join('programs as catalog_programs', 'catalog_programs.id', '=', 'try_outs.program_id')
             ->select('collection_id', 'catalog_programs.code', 'try_outs.status')->selectRaw('count(*) AS package_count')
             ->groupBy('collection_id', 'catalog_programs.code', 'try_outs.status')->get()
@@ -52,7 +52,7 @@ class AdminTryOutController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $request->validate(['program' => ['sometimes', ...TryOut::CATALOG_RULES]]);
+        $request->validate(['program' => ['sometimes', ...TryOut::catalogRules()]]);
         $content->saveCollection($request->except('program'));
 
         return $this->collectionsResponse($request, 201);
@@ -62,7 +62,7 @@ class AdminTryOutController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $request->validate(['program' => ['sometimes', ...TryOut::CATALOG_RULES]]);
+        $request->validate(['program' => ['sometimes', ...TryOut::catalogRules()]]);
         $content->saveCollection($request->except('program'), $collection);
 
         return $this->collectionsResponse($request);
@@ -72,7 +72,7 @@ class AdminTryOutController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $program = $request->validate(['program' => TryOut::CATALOG_RULES])['program'];
+        $program = $request->validate(['program' => TryOut::catalogRules()])['program'];
         $packages = $collection->tryOuts()->forCatalog($program)->select('try_outs.id');
         $packageCount = (clone $packages)->count();
 
@@ -89,7 +89,7 @@ class AdminTryOutController extends Controller
         $this->authorizeAdmin($request);
 
         $confirmation = $request->validate([
-            'program' => TryOut::CATALOG_RULES,
+            'program' => TryOut::catalogRules(),
             'year' => ['required', 'integer', 'between:1000,9999'],
             'package_count' => ['required', 'integer', 'min:0'],
             'question_count' => ['required', 'integer', 'min:0'],
@@ -104,7 +104,7 @@ class AdminTryOutController extends Controller
         $this->authorizeAdmin($request);
 
         $filters = $request->validate([
-            'program' => ['sometimes', ...TryOut::CATALOG_RULES],
+            'program' => ['sometimes', ...TryOut::catalogRules()],
             'collection' => ['sometimes', 'required', 'regex:/^(other|[1-9][0-9]{0,17})$/D'],
             'search' => ['nullable', 'string', 'max:255'],
         ]);

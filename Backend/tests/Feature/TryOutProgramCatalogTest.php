@@ -15,6 +15,29 @@ class TryOutProgramCatalogTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_only_jlpt_and_ssw_programs_can_use_try_out(): void
+    {
+        $this->seed(ProgramSeeder::class);
+        $admin = new User(array_diff_key(User::factory()->raw(), ['status' => true]));
+        $admin->role = 'admin';
+        $admin->save();
+        $this->actingAs($admin);
+        $legacy = Program::create(['code' => 'ssw-legacy', 'slug' => 'ssw-legacy', 'name' => 'SSW', 'family' => 'interview', 'status' => 'active']);
+        $endpoint = '/api/admin/try-outs';
+
+        foreach (Program::whereIn('code', ['dasar', 'interview'])->get() as $program) {
+            $this->postJson($endpoint, ['program_id' => $program->id, 'title' => 'Paket ditolak'])
+                ->assertUnprocessable()->assertJsonValidationErrors('program_id');
+            $this->getJson("$endpoint?program={$program->id}")->assertUnprocessable()->assertJsonValidationErrors('program');
+            $old = TryOut::create(['program_id' => $program->id, 'title' => 'Paket lama']);
+            $this->getJson("$endpoint/{$old->id}")->assertNotFound();
+            $this->assertModelExists($old);
+        }
+
+        $this->postJson($endpoint, ['program_id' => $legacy->id, 'title' => 'SSW lama', 'session_duration_minutes' => ['session_1' => 5], 'session_passing_scores' => ['session_1' => 0]])
+            ->assertCreated()->assertJsonPath('data.session_format', 'flexible');
+    }
+
     public function test_shared_collection_counts_and_deletion_stay_in_program_scope(): void
     {
         $this->seed(ProgramSeeder::class);

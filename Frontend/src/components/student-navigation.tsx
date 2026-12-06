@@ -9,7 +9,7 @@ import type { IconType } from "react-icons";
 import { BrandLogo } from "@/components/brand-logo";
 import type { Membership } from "@/lib/dashboard-mock";
 import { useLearningRequest } from "@/components/learning-hooks";
-import { findTryOutCatalogProgram, loadActiveTryOutPrograms, tryOutCatalogPath, tryOutCatalogPrograms } from "@/lib/tryout-programs";
+import { findTryOutCatalogProgram, loadStudentTryOutPrograms, tryOutCatalogPath, tryOutCatalogPrograms } from "@/lib/tryout-programs";
 
 export type StudentNavKey = "dashboard" | "journey" | "practice" | "flashcards" | "library" | "tryout" | "schedule" | "replay" | "checkpoint" | "mini-checkpoint" | "community" | "ask-sensei" | "progress" | "leaderboard" | "certificate" | "notifications" | "profile" | "testimonial" | "membership" | "invoice" | "affiliate";
 type Entitlement = "available" | "limited" | "readOnly" | "locked";
@@ -113,7 +113,7 @@ export function StudentNavigation({ membership }: { membership: Membership }) {
   const current = resolveStudentNavKey(pathname);
   const [tryOutToggle, setTryOutToggle] = useState<{ path: string; open: boolean }>();
   const tryOutOpen = tryOutToggle?.path === pathname ? tryOutToggle.open : current === "tryout";
-  const loadPrograms = useCallback((signal: AbortSignal) => tryOutOpen ? loadActiveTryOutPrograms(signal) : Promise.resolve([]), [tryOutOpen]);
+  const loadPrograms = useCallback((signal: AbortSignal) => tryOutOpen ? loadStudentTryOutPrograms(signal) : Promise.resolve([]), [tryOutOpen]);
   const tryOutPrograms = useLearningRequest(loadPrograms, `student-tryout-programs-${tryOutOpen}`);
   const tryOutSegment = current === "tryout" ? (pathname.split("/")[2] ?? "") : undefined;
   const activeTryOut = tryOutSegment === undefined ? undefined : findTryOutCatalogProgram(tryOutPrograms.data ?? [], tryOutSegment)?.scope;

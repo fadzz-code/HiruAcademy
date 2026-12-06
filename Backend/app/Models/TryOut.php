@@ -11,7 +11,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TryOut extends Model
 {
-    public const CATALOG_RULES = ['required', 'string', 'regex:/^(jlpt|[1-9][0-9]{0,17})$/D'];
+    public static function catalogRules(): array
+    {
+        return ['bail', 'required', 'string', 'regex:/^(jlpt|[1-9][0-9]{0,17})$/D', function ($attribute, $value, $fail) {
+            if ($value !== 'jlpt' && ! Program::forTryOut()->where('family', '!=', 'jlpt')->whereKey($value)->exists()) {
+                $fail('Pilih katalog Try Out JLPT atau SSW yang valid.');
+            }
+        }];
+    }
 
     protected $fillable = ['session_format', 'session_count', 'collection_id', 'access_type', 'program_id', 'title', 'status', 'total_passing_score', 'duration_minutes', 'max_score', 'sort_order', 'session_passing_scores', 'session_duration_minutes', 'break_duration_minutes'];
 
@@ -34,13 +41,14 @@ class TryOut extends Model
 
     public function scopeForCatalog(Builder $query, ?string $program): Builder
     {
-        if ($program === null) {
-            return $query;
-        }
+        return $query->whereHas('program', fn (Builder $catalog) => $catalog->forTryOut()
+            ->when($program === 'jlpt', fn (Builder $jlpt) => $jlpt->where('family', 'jlpt'))
+            ->when($program !== null && $program !== 'jlpt', fn (Builder $ssw) => $ssw->whereKey($program)->where('family', '!=', 'jlpt')));
+    }
 
-        return $query->whereHas('program', fn (Builder $catalog) => $program === 'jlpt'
-            ? $catalog->where('family', 'jlpt')->whereIn('code', TryOutService::JLPT_CODES)
-            : $catalog->whereKey($program));
+    public function resolveRouteBindingQuery($query, $value, $field = null)
+    {
+        return parent::resolveRouteBindingQuery($query, $value, $field)->forCatalog(null);
     }
 
     public function collection(): BelongsTo

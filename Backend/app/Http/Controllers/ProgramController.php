@@ -35,6 +35,7 @@ class ProgramController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255', 'regex:/\S/u', Rule::unique('programs', 'name')],
             'slug' => ['required', 'string', 'max:255', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('programs', 'slug'), Rule::unique('programs', 'code')],
+            'family' => ['sometimes', 'required', Rule::in(['interview', 'ssw'])],
             'description' => ['nullable', 'string', 'max:10000'],
             'show_on_programs' => ['sometimes', 'required', 'boolean'],
             'sort_order' => ['required', 'integer', 'min:0', 'max:32767'],
@@ -48,7 +49,7 @@ class ProgramController extends Controller
             $program = Program::create([
                 'name' => $data['name'], 'slug' => $data['slug'], 'code' => $data['slug'],
                 'description' => $data['description'] ?? null, 'sort_order' => $data['sort_order'],
-                'family' => 'interview', 'status' => 'draft',
+                'family' => $data['family'] ?? 'interview', 'status' => 'draft',
                 'show_on_programs' => $data['show_on_programs'] ?? true,
                 'free_preview' => $data['plan_code'] === 'free',
             ]);

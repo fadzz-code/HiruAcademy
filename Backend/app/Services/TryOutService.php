@@ -85,7 +85,7 @@ class TryOutService
     public function program(int $id): Program
     {
         $program = Program::findOrFail($id);
-        if ($program->status !== 'active' || ($this->assessmentModel !== TryOut::class && self::format($program) !== 'jlpt')) {
+        if ($program->status !== 'active' || ! ($this->assessmentModel === TryOut::class ? $program->supportsTryOut() : self::format($program) === 'jlpt')) {
             throw ValidationException::withMessages(['program_id' => 'Pilih program aktif yang sesuai.']);
         }
 
@@ -124,7 +124,9 @@ class TryOutService
             $targetOrder = isset($data['sort_order']) ? (int) $data['sort_order'] : ($collections ? PHP_INT_MAX : (int) ($model->sort_order ?? 1));
             $program = $this->program($data['program_id'] ?? $model->program_id);
             if ($collections) {
-                $data['session_format'] = self::format($program);
+                // ponytail: Retain format for existing packages; new SSW packages use flexible sessions.
+                $data['session_format'] = $previousProgram?->id === $program->id && $model->session_format !== null
+                    ? $model->session_format : self::format($program);
                 $flexible = $data['session_format'] === 'flexible';
                 $data['session_count'] = $flexible ? ($data['session_count'] ?? ($model->session_format === 'flexible' ? $model->session_count : 1)) : 3;
                 if ($flexible && ! in_array((int) $data['session_count'], [1, 2], true)) {
@@ -478,8 +480,9 @@ class TryOutService
     {
         if ($this->supportsTryOutContent()) {
             $this->validateTiming($tryOut);
+        } else {
+            $this->program($tryOut->program_id);
         }
-        $this->program($tryOut->program_id);
         $questions = $tryOut->questions()->where('status', 'published')->get();
         foreach ($questions as $question) {
             $this->assertQuestion($question, $tryOut);

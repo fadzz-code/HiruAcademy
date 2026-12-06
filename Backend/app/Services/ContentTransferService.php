@@ -205,7 +205,13 @@ final class ContentTransferService
                 }
                 foreach (self::REFERENCES as $field => $parent) if (in_array($field, $this->fields($table), true)) $this->require(isset($a[$field]), 'Relasi wajib hilang: '.$table.'.'.$field);
                 if (str_ends_with($table, '_questions') && $table !== 'checkpoint_package_questions') {
-                    $this->require(is_string($a['question'] ?? null) && trim($a['question']) !== '' && is_array($a['options'] ?? null) && count($a['options']) === 4 && ! array_diff(['A', 'B', 'C', 'D'], array_keys($a['options'])) && in_array($a['correct_option'] ?? null, ['A', 'B', 'C', 'D'], true), 'Pertanyaan/opsi/kunci tidak valid: '.$table);
+                    $flexible = $table === 'try_out_questions' && in_array($a['session'] ?? null, array_keys(TryOutService::FLEXIBLE_SESSIONS), true);
+                    $options = $a['options'] ?? null;
+                    $count = is_array($options) ? count($options) : 0;
+                    $this->require(is_string($a['question'] ?? null) && trim($a['question']) !== ''
+                        && ($flexible ? $count >= 3 && $count <= 26 : $count === 4)
+                        && ! array_diff(array_slice(range('A', 'Z'), 0, $count), array_keys($options))
+                        && is_string($a['correct_option'] ?? null) && array_key_exists($a['correct_option'], $options), 'Pertanyaan/opsi/kunci tidak valid: '.$table);
                     foreach ($a['options'] as $option) $this->require(is_string($option) && trim($option) !== '', 'Opsi kosong: '.$table);
                 }
                 if (! empty($a['passage_id'])) {
@@ -277,6 +283,10 @@ final class ContentTransferService
                     $a = $row['attributes'];
                     foreach ($a as $field => $value) if ($value !== null && ($parent = $this->reference($table, $field))) $a[$field] = $map[$parent][$value];
                     $ledger = $hasLedger ? DB::table('content_transfer_records')->where(['archive_hash' => $hash, 'category' => $table, 'source_id' => $row['source_id']])->first() : null;
+                    if (! $ledger && $table === 'try_outs') {
+                        $program = Program::findOrFail($a['program_id']);
+                        $this->require($program->supportsTryOut() && (($a['session_format'] ?? 'jlpt') === 'jlpt' || TryOutService::format($program) === 'flexible'), 'Program atau format Try Out tidak didukung: '.$program->code);
+                    }
                     if ($ledger) {
                         $existing = DB::table($table)->find($ledger->target_id);
                         $this->require($existing && $this->hash($this->attributes($table, $existing)) === $ledger->record_hash && $this->hash($a) === $ledger->record_hash, 'Konten import sebelumnya telah berubah/hilang: '.$table.' #'.$ledger->target_id.'; tidak ditimpa.');

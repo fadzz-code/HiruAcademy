@@ -27,7 +27,8 @@ class TryOutAttemptService
         }
         $program = $tryOut->program()->firstOrFail();
         $tryOut->setRelation('program', $program);
-        abort_unless($this->access->canAccessProgram($user, $program) && ($this->assessmentModel === TryOut::class || TryOutService::format($program) === 'jlpt'), 404);
+        abort_unless($this->access->canAccessProgram($user, $program)
+            && ($this->assessmentModel === TryOut::class ? $program->supportsTryOut() : TryOutService::format($program) === 'jlpt'), 404);
         abort_unless($this->canAccess($user, $tryOut), 403);
         if (! $attempt) {
             abort_unless($tryOut->status === 'published', 404);

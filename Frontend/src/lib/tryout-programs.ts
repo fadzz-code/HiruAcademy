@@ -4,7 +4,7 @@ export type TryOutProgram = { id: number; code: string; slug?: string; name: str
 export type TryOutCatalogProgram = { segment: string; label: string; scope: string; program?: TryOutProgram };
 
 export const jlptTryOutCatalog: TryOutCatalogProgram = { segment: "", label: "Try Out JLPT", scope: "jlpt" };
-export const isJlptTryOutProgram = (program: TryOutProgram) => program.family === "jlpt" && /^n[1-5]$/i.test(program.code);
+export const isJlptTryOutProgram = (program: TryOutProgram) => program.family === "jlpt" && /^n[1-5]$/.test(program.code);
 // ponytail: Keep legacy SSW records visible until their DB family is corrected.
 export const isSswTryOutProgram = (program: TryOutProgram) => program.family === "ssw"
   || (program.family === "interview" && program.name.trim().toLowerCase() === "ssw" && /^ssw(?:-|$)/i.test(program.code));
@@ -28,4 +28,4 @@ export function findTryOutCatalogProgram(programs: TryOutProgram[], segment: str
 }
 
 export const loadAdminTryOutPrograms = (signal: AbortSignal) => apiRequest<{ data: TryOutProgram[] }>("/api/admin/programs", { signal }).then(response => response.data);
-export const loadActiveTryOutPrograms = (signal: AbortSignal) => apiRequest<{ data: TryOutProgram[] }>("/api/public/programs", { signal }).then(response => response.data);
+export const loadStudentTryOutPrograms = (signal: AbortSignal) => apiRequest<{ data: TryOutProgram[] }>("/api/student/try-outs/programs", { signal }).then(response => response.data);

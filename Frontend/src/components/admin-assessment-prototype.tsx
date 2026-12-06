@@ -11,13 +11,13 @@ import { AdminTryoutQuestionBuilder } from "@/components/admin-tryout-question-b
 import { AdminDataTable, AdminDialog, AdminPageHeader, AdminSection, AdminShell, AdminStatusBadge, AdminTabs } from "@/components/admin-primitives";
 import { AdminErrorDialog } from "@/components/admin-error-dialog";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
-import { findTryOutCatalogProgram, isJlptTryOutProgram, jlptTryOutCatalog, loadAdminTryOutPrograms, tryOutCatalogPath, type TryOutCatalogProgram, type TryOutProgram } from "@/lib/tryout-programs";
+import { findTryOutCatalogProgram, isJlptTryOutProgram, isSswTryOutProgram, jlptTryOutCatalog, loadAdminTryOutPrograms, tryOutCatalogPath, type TryOutCatalogProgram, type TryOutProgram } from "@/lib/tryout-programs";
 import { AdminAssessmentPreview } from "@/components/admin-assessment-preview";
 import { AdminTryoutResults } from "@/components/admin-tryout-results";
 import tryoutStyles from "./admin-tryout-builder.module.css";
 import { AdminQuestionWorkspace } from "@/components/admin-question-workspace";
 import { tryOutTimingSessionLabels } from "@/lib/assessment-attempt";
-import { assessmentSessionKeys, assessmentTimingKeys, tryOutTimingTotals, assessmentError, assessmentSections, copyAssessment, miniAssessmentContexts, tryoutAssessmentContexts, type AdminAssessment, type AdminAssessmentKind, type AdminAssessmentQuestion, type AdminAssessmentSummary } from "@/components/admin-assessment-fixtures";
+import { assessmentSessionKeys, assessmentTimingKeys, tryOutTimingTotals, assessmentError, assessmentSections, copyAssessment, miniAssessmentContexts, type AdminAssessment, type AdminAssessmentKind, type AdminAssessmentQuestion, type AdminAssessmentSummary } from "@/components/admin-assessment-fixtures";
 
 
 function StudioNavigationGuard({ dirty, saving, discard }: { dirty: boolean; saving: boolean; discard: () => void }) {
@@ -57,7 +57,7 @@ function AssessmentWorkspace({ kind, navigation, scope }: { kind: AdminAssessmen
   const packagesOpen = !collectionMode || collectionId !== undefined;
   const loadPrograms = useCallback((signal: AbortSignal) => (packagesOpen || programScope) && !scope?.program ? loadAdminTryOutPrograms(signal) : Promise.resolve<TryOutProgram[]>([]), [packagesOpen, programScope, scope?.program]);
   const catalog = useLearningRequest(loadPrograms, `admin-${kind}-programs-${packagesOpen}`);
-  const programs = scope?.program ? [scope.program] : (catalog.data ?? []).filter(program => (kind === "tryout" && !scope || isJlptTryOutProgram(program)));
+  const programs = scope?.program ? [scope.program] : (catalog.data ?? []).filter(program => isJlptTryOutProgram(program) || (collectionMode && !scope && isSswTryOutProgram(program)));
   const contexts: readonly string[] = mini ? miniAssessmentContexts : programs.filter(program => program.status === "active").map(program => program.code.toUpperCase());
   const programName = (code: string) => programs.find(program => program.code.toUpperCase() === code)?.name ?? code;
   const [tab, setTab] = useState(`Daftar ${title}`);
@@ -147,9 +147,15 @@ function AssessmentWorkspace({ kind, navigation, scope }: { kind: AdminAssessmen
   const visible = packageRows.filter(row => (!context || row.context === context) && (!questionTarget || row.id === questionTarget) && (!chapter || row.chapter === chapter) && (!status || row.status === status) && (!query || (collectionMode ? matchIds.has(row.id) : [row.title, row.context, row.chapter, row.session, row.part, ...("questions" in row ? row.questions.map(question => question?.prompt ?? "") : [])].some(value => (value ?? "").toLowerCase().includes(query))))).sort((a, b) => Number(a.order) - Number(b.order) || (collectionMode ? Number(a.id) - Number(b.id) : a.id.localeCompare(b.id)));
   const viewItem = collectionMode ? preview : rows.find((row): row is AdminAssessment => row.id === view && "questions" in row);
   const timingTotals = draft?.kind === "tryout" ? tryOutTimingTotals(draft) : null;
+  const flexible = draft?.sessionFormat === "flexible";
+  const hasSessionTwo = draft?.sessionCount === 2;
+  const sessionTwoHasQuestions = draft?.questions.some(question => question.section === "Sesi 2");
+  function passingField(item: AdminAssessment, session: string, label: string) {
+    return <label className="admin-field" key={session}>{label}<input type="number" min="0" step="1" value={Number.isFinite(item.sessionPassingScores?.[session]) ? item.sessionPassingScores?.[session] : ""} onChange={event => setDraft({ ...item, sessionPassingScores: { ...item.sessionPassingScores, [session]: event.target.value === "" ? Number.NaN : Number(event.target.value) } })} /></label>;
+  }
   function withProgram(item: AdminAssessment, code: string): AdminAssessment {
     const program = programs.find(program => program.code.toUpperCase() === code);
-    const sessionFormat = program?.family === "jlpt" && tryoutAssessmentContexts.some(level => level === code) ? "jlpt" : "flexible";
+    const sessionFormat = program && isSswTryOutProgram(program) ? "flexible" : "jlpt";
     return { ...item, context: code, ...(item.kind === "tryout" && item.sessionFormat !== sessionFormat ? { sessionFormat, sessionCount: sessionFormat === "flexible" ? 1 : 3, sessionDurationMinutes: {}, sessionPassingScores: null, breakDurationMinutes: "" } : {}) };
   }
   function startEdit(item: AdminAssessment, builder = false) {
@@ -379,14 +385,14 @@ function AssessmentWorkspace({ kind, navigation, scope }: { kind: AdminAssessmen
         {!mini && <label className="admin-field">Akses {title}<select aria-label={`Akses ${title}`} value={draft.accessType ?? "membership"} onChange={event => setDraft({ ...draft, accessType: event.target.value as "free" | "membership" })}><option value="free">Gratis</option><option value="membership">Memerlukan Membership</option></select></label>}
         </section><section className={tryoutStyles.packageFields} aria-label="Pengaturan Ujian"><h3 className={tryoutStyles.formHeading}>Pengaturan Ujian</h3>{kind === "tryout" ? <fieldset className={tryoutStyles.timingFields}>
           <legend>Pengaturan Waktu Try Out</legend>
-          <p>Atur durasi sesi{assessmentTimingKeys(draft).length > 1 ? " dan waktu istirahat" : ""}.</p>
-          {draft.sessionFormat === "flexible" && <label><input type="checkbox" checked={draft.sessionCount === 2} disabled={draft.questions.some(question => question.section === "Sesi 2")} onChange={event => {
+          {flexible && <label className={tryoutStyles.sessionToggle}><input type="checkbox" checked={hasSessionTwo} disabled={sessionTwoHasQuestions} onChange={event => {
             const { session_1 } = draft.sessionPassingScores ?? {};
-            setDraft({ ...draft, sessionCount: event.target.checked ? 2 : 1, sessionPassingScores: session_1 === undefined ? null : { session_1 } });
+            setDraft({ ...draft, sessionCount: event.target.checked ? 2 : 1, sessionPassingScores: event.target.checked ? draft.sessionPassingScores : session_1 === undefined ? null : { session_1 }, breakDurationMinutes: event.target.checked && draft.breakDurationMinutes === "0" ? "" : draft.breakDurationMinutes });
           }} /> Tambahkan Sesi 2</label>}
-          {draft.sessionFormat === "flexible" && draft.questions.some(question => question.section === "Sesi 2") && <p>Hapus soal Sesi 2 sebelum menonaktifkan sesi.</p>}
-          <div className={tryoutStyles.timingCards}>{assessmentTimingKeys(draft).map((session, index) => <div className={tryoutStyles.timingCard} key={session}>
+          {flexible && sessionTwoHasQuestions && <p>Pindahkan atau hapus soal Sesi 2 sebelum menonaktifkan sesi.</p>}
+          <div className={tryoutStyles.timingCards} data-sessions={assessmentTimingKeys(draft).length}>{assessmentTimingKeys(draft).map((session, index) => <div className={tryoutStyles.timingCard} key={session}>
             <label className="admin-field"><strong>Sesi {index + 1}{draft.sessionFormat !== "flexible" && ` — ${tryOutTimingSessionLabels[index]}`}</strong>Durasi pengerjaan (menit)<input aria-label={`Sesi ${index + 1}${draft.sessionFormat === "flexible" ? "" : ` — ${tryOutTimingSessionLabels[index]}`}: Durasi pengerjaan (menit)`} aria-describedby={session === "grammar_reading" ? "tryout-grammar-reading-help" : undefined} required type="number" min="1" max={2147483647} step="1" value={draft.sessionDurationMinutes?.[session] ?? ""} onChange={event => setDraft({ ...draft, sessionDurationMinutes: { ...draft.sessionDurationMinutes, [session]: event.target.value } })} /></label>
+            {flexible && passingField(draft, session, `Sesi ${index + 1}: Nilai minimum lulus`)}
             {session === "grammar_reading" && <p id="tryout-grammar-reading-help">Tata Bahasa dan Reading dikerjakan dalam satu sesi dengan waktu bersama.</p>}
           </div>)}</div>
           {assessmentTimingKeys(draft).length > 1 && <div className={tryoutStyles.timingBreak}><label className="admin-field"><strong>Waktu istirahat</strong>Durasi istirahat (menit)<input required type="number" min="1" max={2147483647} step="1" value={draft.breakDurationMinutes ?? ""} aria-describedby="tryout-break-help" onChange={event => setDraft({ ...draft, breakDurationMinutes: event.target.value })} /></label><p id="tryout-break-help">{draft.sessionFormat === "flexible" ? "Istirahat tersedia setelah Sesi 1." : "Istirahat tersedia setelah Sesi 1 dan Sesi 2."}</p></div>}
@@ -394,7 +400,7 @@ function AssessmentWorkspace({ kind, navigation, scope }: { kind: AdminAssessmen
         </fieldset> : <label className="admin-field">Durasi (menit)<input placeholder={mini ? "Contoh: 15" : undefined} type="number" min="1" max={mini ? undefined : 2147483647} step="1" value={draft.duration} onChange={(event) => setDraft({ ...draft, duration: event.target.value })} /></label>}
         <label className="admin-field">Skor maksimal<input placeholder={mini ? "Contoh: 100" : "Contoh: 180"} type="number" min="1" step="1" value={draft.maxScore} onChange={(event) => setDraft({ ...draft, maxScore: event.target.value })} /></label>
         <label className="admin-field">{mini ? "Nilai minimum lulus" : "Nilai minimum lulus keseluruhan"}<input placeholder="Contoh: 0" type="number" min="0" max={draft.maxScore} step={mini ? "any" : "1"} value={draft.passingScore} onChange={(event) => setDraft({ ...draft, passingScore: event.target.value })} /></label>
-        {!mini && <fieldset className={tryoutStyles.sectionPassingFields}><legend>Nilai minimum lulus per bagian</legend>{assessmentSessionKeys(draft).map((session, index) => <label className="admin-field" key={session}>{assessmentSections(draft)[index]}<input type="number" min="0" step="1" placeholder="Masukkan nilai minimum lulus" value={Number.isFinite(draft.sessionPassingScores?.[session]) ? draft.sessionPassingScores?.[session] : ""} onChange={event => setDraft({ ...draft, sessionPassingScores: { ...draft.sessionPassingScores, [session]: event.target.value === "" ? Number.NaN : Number(event.target.value) } })} /></label>)}<p>{draft.sessionFormat === "flexible" ? "Isi nilai minimum untuk setiap sesi aktif." : "Isi nilai minimum untuk setiap bagian, atau kosongkan seluruhnya untuk memakai ketentuan penilaian bawaan."}</p></fieldset>}
+        {!mini && !flexible && <fieldset className={tryoutStyles.sectionPassingFields}><legend>Nilai minimum lulus per bagian</legend>{assessmentSessionKeys(draft).map((session, index) => passingField(draft, session, assessmentSections(draft)[index]))}<p>Isi nilai minimum untuk setiap bagian, atau kosongkan seluruhnya untuk memakai ketentuan penilaian bawaan.</p></fieldset>}
         {kind === "tryout" && <label className="admin-field">Tahun/Koleksi<select value={draft.collectionId ?? ""} disabled={!collections} onChange={event => {
           const next = event.target.value === "" ? null : Number(event.target.value);
           const count = next === null ? summary?.other.package_count : collections?.find(item => item.id === next)?.package_count;
@@ -404,7 +410,7 @@ function AssessmentWorkspace({ kind, navigation, scope }: { kind: AdminAssessmen
         <label className="admin-field">Status<select value={draft.status} disabled={!mini && !rows.some(row => row.id === draft.id)} onChange={(event) => setDraft({ ...draft, status: event.target.value as AdminAssessment["status"] })}><option>Draft</option>{(mini || rows.some(row => row.id === draft.id)) && <option>Published</option>}</select></label>
         {!mini && !rows.some(row => row.id === draft.id) && <p>Paket baru disimpan sebagai Draft. Lengkapi soal dan poin di Builder, lalu Publish melalui menu tindakan setelah seluruh ketentuan terpenuhi.</p>}
         </section></>}
-        <p>{draft.questions.length} soal • {assessmentSections(draft).length} {kind === "tryout" ? "bagian soal" : "sesi"}</p>
+        {!flexible && <p>{draft.questions.length} soal • {assessmentSections(draft).length} {kind === "tryout" ? "bagian soal" : "sesi"}</p>}
         {error && <p role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
       </form>

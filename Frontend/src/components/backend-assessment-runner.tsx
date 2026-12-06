@@ -706,7 +706,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
   return (
 
-    <div className={tryoutExperience ? `${className}${miniContext ? ` ${miniStyles.runner}${!answerReview ? ` ${miniStyles.active}` : ""}` : ""}${domain === "checkpoint" || miniContext ? ` checkpoint-readable-content ${tryOutJapaneseFont.variable}` : ""} tryout-runner-polished${tryoutExperience ? " tryout-placement-style" : ""}${domain === "tryout" ? ` tryout-readable-content ${tryOutJapaneseFont.variable}` : ""}${mobileTryout ? " tryout-mobile-exam" : ""}` : `${className}${domain === "learning" && attempt.kind === "mini" ? ` checkpoint-readable-content ${tryOutJapaneseFont.variable}` : ""}${readingLayout ? " reading-workspace" : ""}${domain === "learning" && (attempt.kind === "audio" || attempt.kind === "reading") && !answerReview ? " daily-practice-runner" : ""}`}>
+    <div data-tryout-format={flexible ? "flexible" : undefined} className={tryoutExperience ? `${className}${miniContext ? ` ${miniStyles.runner}${!answerReview ? ` ${miniStyles.active}` : ""}` : ""}${domain === "checkpoint" || miniContext ? ` checkpoint-readable-content ${tryOutJapaneseFont.variable}` : ""} tryout-runner-polished${tryoutExperience ? " tryout-placement-style" : ""}${domain === "tryout" ? ` tryout-readable-content ${tryOutJapaneseFont.variable}` : ""}${mobileTryout ? " tryout-mobile-exam" : ""}` : `${className}${domain === "learning" && attempt.kind === "mini" ? ` checkpoint-readable-content ${tryOutJapaneseFont.variable}` : ""}${readingLayout ? " reading-workspace" : ""}${domain === "learning" && (attempt.kind === "audio" || attempt.kind === "reading") && !answerReview ? " daily-practice-runner" : ""}`}>
 
       {examDialog}
 
@@ -865,7 +865,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
                 <section className={`answer-explanation${readingLayout ? " reading-answer-explanation" : ""}`}>
 
-                  {miniContext && <h3>Pembahasan</h3>}<p>{!miniContext && "Penjelasan: "}{question.explanation ? <PlacementRichText value={question.explanation.replace(/\s*Jawaban benar\s*:\s*[A-D]\s*\.?\s*(?=(?:<\/[^>]+>\s*)*$)/i, "")} /> : "Belum tersedia."}</p>
+                  {miniContext && <h3>Pembahasan</h3>}<p>{!miniContext && "Penjelasan: "}{question.explanation ? <PlacementRichText value={question.explanation.replace(/\s*Jawaban benar\s*:\s*[A-Z]\s*\.?\s*(?=(?:<\/[^>]+>\s*)*$)/i, "")} /> : "Belum tersedia."}</p>
 
                 </section>
 
