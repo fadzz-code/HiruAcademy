@@ -16,7 +16,7 @@ for (const width of [390, 1440]) {
       if (route.request().method() !== "GET") writes.push(route.request().url());
       const path = new URL(route.request().url()).pathname;
       const data = path === "/api/me" ? { id: 1, name: "Admin", email: "admin@example.test", whatsapp: "6281234567890", role: "admin", account_status: "active" }
-        : path === "/api/admin/users" ? students
+        : path === "/api/admin/users" ? students.map(student => ({ ...student, effective_access: { source_grants: [] } }))
         : path === "/api/admin/invoices" ? [invoice, { ...invoice, id: 43, user_id: 999 }]
         : path === "/api/admin/invoices/42" ? invoice : [];
       return route.fulfill({ json: { data } });

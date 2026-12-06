@@ -62,7 +62,12 @@ for (const route of routes) test(`${route} opens`, async ({ page }) => { expect(
 test("dashboard shows canonical users and access without local prototype identity", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/admin/users")) requests.push(new URL(request.url()).pathname + new URL(request.url()).search); });
-  await page.route("**/api/admin/users?include=effective_access", route => route.fulfill({ json: { data: [{ id: 71, name: "Canonical Student", email: "canonical@example.test", whatsapp: "6281999000012", account_status: "active", effective_access: { source_grants: [{ program_code: "n4", plan_code: "lms", ends_at: "2026-12-31" }] } }] } }));
+  const lmsGrant = { program_code: "n4", plan_code: "lms", ends_at: "2026-12-31" };
+  await page.route("**/api/admin/users?include=effective_access", route => route.fulfill({ json: { data: [
+    { id: 71, name: "Canonical Student", email: "canonical@example.test", whatsapp: "6281999000012", account_status: "active", effective_access: { source_grants: [lmsGrant] } },
+    { id: 72, name: "Free Student", email: "free@example.test", account_status: "inactive", effective_access: { source_grants: [] } },
+    { id: 73, name: "Sensei Student", email: "sensei@example.test", account_status: "active", effective_access: { source_grants: [lmsGrant, { ...lmsGrant, plan_code: "sensei" }] } },
+  ] } }));
   await page.goto("/admin");
   await expect(page.getByRole("link", { name: /Tinjau Invoice/ })).toHaveAttribute("href", "/admin/invoice");
   const row = page.getByRole("row").filter({ hasText: "Canonical Student" });
@@ -70,10 +75,24 @@ test("dashboard shows canonical users and access without local prototype identit
   await expect(row).toContainText("Belajar Mandiri");
   await expect(row).toContainText("N4");
   await expect(row).toContainText("2026-12-31");
+  const accessSection = page.locator("section").filter({ has: page.getByRole("heading", { name: "Daftar Pengguna dan Status Hak Akses", exact: true }) });
+  const summary = accessSection.getByRole("region", { name: "Ringkasan akun siswa" });
+  for (const [label, count] of [["Total Pengguna", "3"], ["Free Member", "1"], ["Belajar Mandiri", "1"], ["Kelas bersama Sensei", "1"]]) {
+    await expect(summary.getByRole("article").filter({ hasText: label })).toHaveText(`${label}${count}`);
+  }
   await page.reload();
   await expect(row).toBeVisible();
   await expect(page.getByText("Hilmi Farhan", { exact: true })).toHaveCount(0);
   expect(requests).toEqual(["/api/admin/users?include=effective_access", "/api/admin/users?include=effective_access"]);
+
+  await page.goto("/admin/pengguna-akses");
+  await page.getByRole("searchbox", { name: "Cari pengguna" }).fill("Canonical Student");
+  await expect(page.getByRole("table", { name: "Pengguna", exact: true }).getByRole("row")).toHaveCount(2);
+  const accessSummary = page.getByRole("region", { name: "Ringkasan akun siswa" });
+  for (const [label, count] of [["Total Pengguna", "3"], ["Free Member", "1"], ["Belajar Mandiri", "1"], ["Kelas bersama Sensei", "1"]]) {
+    await expect(accessSummary.getByRole("article").filter({ hasText: label })).toHaveText(`${label}${count}`);
+  }
+  expect(requests).toHaveLength(3);
 });
 
 for (const status of [401, 403, 419]) test(`admin dashboard embedded access rejects ${status}`, async ({ page }) => {

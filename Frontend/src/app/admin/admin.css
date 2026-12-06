@@ -127,6 +127,8 @@
 .admin-shell .admin-dashboard .admin-section > header { margin-bottom: 20px; }
 .admin-shell .admin-dashboard .admin-section > header h2 { margin: 0; color: var(--navy); font-size: 18px; font-weight: 800; line-height: 1.4; }
 .admin-shell .admin-dashboard .admin-section > header p { color: var(--muted); font-size: 13px; }
+.admin-shell .admin-dashboard-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 28px; }
+@media (min-width: 1024px) { .admin-shell .admin-dashboard-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .admin-shell .admin-dashboard .admin-dashboard-menu { padding: 0; border: 0; background: transparent; box-shadow: none; }
 .admin-shell .admin-dashboard .admin-quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 20px; }
 .admin-shell .admin-dashboard .admin-quick-actions a { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; min-height: 190px; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; color: var(--navy); text-decoration: none; box-shadow: 0 3px 10px rgb(36 50 71 / 4%); transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease; }

@@ -85,7 +85,7 @@ test("Scenario C — payment confirmation activates invoice and persists on relo
 });
 
 test("Scenario D — MEMBERSHIP ACTIVATION: N4 Belajar Mandiri activated, access shows DASAR, N5, N4 available; N3, N2, SSW, Interview locked", async ({ page }) => {
-  await page.route("**/api/admin/users", route => route.fulfill({ json: { data: [{ id: 7, name: "Siswa N4 Mandiri", email: "mandiri.n4@example.test", whatsapp: "6281999000012", account_status: "active" }] } }));
+  await page.route("**/api/admin/users?include=effective_access", route => route.fulfill({ json: { data: [{ id: 7, name: "Siswa N4 Mandiri", email: "mandiri.n4@example.test", whatsapp: "6281999000012", account_status: "active", effective_access: { source_grants: [{ plan_code: "lms", program_code: "n4" }] } }] } }));
   await page.route("**/api/admin/users/7/access", route => route.fulfill({ json: { data: [{ id: 11, program_id: 2, plan_code: "lms", starts_at: "2026-10-01", ends_at: "2027-03-31", status: "active", source_invoice_id: 42 }] } }));
   await page.route("**/api/admin/users/7/effective-access", route => route.fulfill({ json: { data: { learning: { dasar: "full", n5: "full", n4: "full", n3: "preview", n2: "preview", "ssw-food": "none", interview: "none" }, replay_levels: [], source_grants: [] } } }));
   await page.goto("/admin/pengguna-akses");
@@ -110,7 +110,7 @@ test("Scenario D — MEMBERSHIP ACTIVATION: N4 Belajar Mandiri activated, access
 });
 
 test("Scenario E — Sensei grant projects cumulative replay without changing student role", async ({ page }) => {
-  await page.route("**/api/admin/users", route => route.fulfill({ json: { data: [{ id: 7, name: "Siswa N4 Sensei", email: "sensei@example.test", whatsapp: "6281999000012", account_status: "active", role: "student" }] } }));
+  await page.route("**/api/admin/users?include=effective_access", route => route.fulfill({ json: { data: [{ id: 7, name: "Siswa N4 Sensei", email: "sensei@example.test", whatsapp: "6281999000012", account_status: "active", role: "student", effective_access: { source_grants: [{ plan_code: "sensei", program_code: "n4" }] } }] } }));
   await page.route("**/api/admin/users/7/access", route => route.fulfill({ json: { data: [{ id: 11, program_id: 2, plan_code: "sensei", starts_at: "2026-10-01", ends_at: "2026-10-31", status: "active" }] } }));
   await page.route("**/api/admin/users/7/effective-access", route => route.fulfill({ json: { data: { learning: { dasar: "full", n5: "full", n4: "full", n3: "preview" }, replay_levels: ["n5", "n4"], source_grants: [{ plan_code: "sensei", program_code: "n4" }] } } }));
   await page.goto("/admin/pengguna-akses");

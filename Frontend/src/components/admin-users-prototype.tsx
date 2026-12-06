@@ -2,9 +2,9 @@
 
 import styles from "./admin-users-prototype.module.css";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useLearningRequest } from "@/components/learning-hooks";
-import { AdminDataTable, AdminDialog, AdminFilterToolbar, AdminPageHeader, AdminSection, AdminShell } from "@/components/admin-primitives";
+import { AdminDataTable, AdminDialog, AdminFilterToolbar, AdminMetricCard, AdminPageHeader, AdminSection, AdminShell } from "@/components/admin-primitives";
 import { commercialCode, commercialData, commercialId, type EffectiveAccess } from "@/lib/commercial-api";
 import { studentWhatsAppUrl } from "@/lib/admin-whatsapp";
 
@@ -12,34 +12,46 @@ export type AdminStudent = { id: number; name: string; email: string; whatsapp: 
 const dateLabel = (value?: string | null) => value && Number.isFinite(Date.parse(value)) ? `${new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(value))} WIB` : "—";
 const planLabel = (plan: string) => plan === "sensei" ? "Belajar dengan Sensei" : "Belajar Mandiri";
 
+const membershipLabels = ["Free Member", "Belajar Mandiri", "Kelas bersama Sensei"] as const;
+
+type AdminStudentWithAccess = AdminStudent & { effective_access: Pick<EffectiveAccess, "source_grants"> };
+
+export function loadAdminUsers(signal: AbortSignal) {
+  return commercialData<AdminStudentWithAccess[]>("/api/admin/users?include=effective_access", signal);
+}
+
+export function adminMembershipLabel(grants: EffectiveAccess["source_grants"]) {
+  return membershipLabels[grants.some(grant => grant.plan_code === "sensei") ? 2 : grants.length ? 1 : 0];
+}
+
+export function AdminUserSummary({ users, loading }: { users?: AdminStudentWithAccess[]; loading: boolean }) {
+  return <section className="admin-dashboard-metrics" aria-label="Ringkasan akun siswa" aria-busy={loading}>
+    <AdminMetricCard label="Total Pengguna" value={users ? users.length.toLocaleString("id-ID") : "—"} />
+    {membershipLabels.map(label => <AdminMetricCard key={label} label={label} value={users ? users.filter(user => adminMembershipLabel(user.effective_access.source_grants) === label).length.toLocaleString("id-ID") : "—"} />)}
+  </section>;
+}
+
 export function AdminUsersPrototype() {
-  const [users, setUsers] = useState<AdminStudent[]>([]);
+  const { data, loading, error } = useLearningRequest(loadAdminUsers, "admin-users-access");
+  const users = data ?? [];
   const [search, setSearch] = useState("");
-  const [selectedUser, setSelectedUser] = useState<AdminStudent | null>(null);
-  const [message, setMessage] = useState("");
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    const controller = new AbortController();
-    void commercialData<AdminStudent[]>("/api/admin/users", controller.signal)
-      .then(data => { if (!controller.signal.aborted) setUsers(data); })
-      .catch(() => { if (!controller.signal.aborted) setMessage("Daftar pengguna belum berhasil dimuat. Silakan muat ulang halaman."); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, []);
+  const [selectedId, setSelectedId] = useState<number>();
+  const selectedUser = users.find(user => user.id === selectedId);
   const filteredUsers = users.filter(user => `${user.id} ${user.name} ${user.email} ${user.whatsapp}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <AdminShell current="/admin/pengguna-akses"><main className="admin-public-prototype">
     <AdminPageHeader title="Pengguna & Akses" description="Lihat informasi akun dan membership siswa." />
-    {message && <p role="alert">{message}</p>}
-    <AdminSection title="Pengguna" className={styles.list} actions={<span className={styles.userCount}><strong>{filteredUsers.length}</strong> pengguna</span>}>
+    {error && <p role="alert">Daftar pengguna belum berhasil dimuat. Silakan muat ulang halaman.</p>}
+    <AdminSection title="Pengguna" className={styles.list} actions={<span className={styles.userCount}><strong>{data ? filteredUsers.length : "—"}</strong> pengguna</span>}>
+      <AdminUserSummary users={data} loading={loading} />
       <AdminFilterToolbar><label className="admin-field">Cari pengguna<input type="search" placeholder="Nama, email, WhatsApp, atau ID" value={search} onChange={event => setSearch(event.target.value)} /></label></AdminFilterToolbar>
       <AdminDataTable loading={loading} caption="Pengguna" rows={filteredUsers} rowKey={row => String(row.id)} columns={[
         { key: "name", header: "Nama Siswa", cell: row => row.name },
         { key: "email", header: "Email", cell: row => row.email },
         { key: "phone", header: "WhatsApp", cell: row => studentWhatsAppUrl(row.whatsapp) ? <div>{row.whatsapp}<br /><a className="button" href={studentWhatsAppUrl(row.whatsapp)!} target="_blank" rel="noopener noreferrer">Hubungi via WhatsApp</a></div> : "Belum tersedia" },
         { key: "status", header: "Status", cell: row => row.account_status === "active" ? "Aktif" : "Nonaktif" },
-      ]} actions={{ cell: row => <button type="button" className="button" onClick={() => setSelectedUser(row)}>Detail</button> }} />
+      ]} actions={{ cell: row => <button type="button" className="button" onClick={() => setSelectedId(row.id)}>Detail</button> }} />
     </AdminSection>
-    {selectedUser && <AdminUserDetail key={selectedUser.id} selectedUser={selectedUser} close={() => setSelectedUser(null)} />}
+    {selectedUser && <AdminUserDetail key={selectedUser.id} selectedUser={selectedUser} close={() => setSelectedId(undefined)} />}
   </main></AdminShell>;
 }
 
