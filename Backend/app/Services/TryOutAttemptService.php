@@ -27,7 +27,7 @@ class TryOutAttemptService
         }
         $program = $tryOut->program()->firstOrFail();
         $tryOut->setRelation('program', $program);
-        abort_unless($this->access->canAccessProgram($user, $program) && $program->family === 'jlpt' && in_array($program->code, ['n5', 'n4', 'n3', 'n2', 'n1'], true), 404);
+        abort_unless($this->access->canAccessProgram($user, $program) && ($this->assessmentModel === TryOut::class || TryOutService::format($program) === 'jlpt'), 404);
         abort_unless($this->canAccess($user, $tryOut), 403);
         if (! $attempt) {
             abort_unless($tryOut->status === 'published', 404);
@@ -49,9 +49,9 @@ class TryOutAttemptService
             $questions = [];
             $grading = [];
             $imageFields = $this->content->imageFields();
-            foreach (array_keys(TryOutService::SESSIONS) as $session) {
+            foreach (array_keys(TryOutService::sessions($parent)) as $session) {
                 foreach ($parent->questions()->where('status', 'published')->where('session', $session)->orderBy('sort_order')->orderBy('id')->get() as $question) {
-                    $questions[] = $question->only(array_merge(['id', 'passage_id', 'session', 'question', 'options', 'reading_passage', 'audio_url', 'instruction', 'japanese'], $imageFields));
+                    $questions[] = $question->only(array_merge(['id', 'passage_id', 'session', 'question', 'options', 'reading_passage', 'audio_url', 'instruction', 'japanese'], $parent->session_format === 'flexible' ? ['audio_source'] : [], $imageFields));
                     $grading[$question->id] = $question->only(['correct_option', 'explanation', 'point_value']);
                 }
             }
@@ -65,7 +65,7 @@ class TryOutAttemptService
     protected function deadline(Model $assessment, $startedAt)
     {
         if ($this->assessmentModel === TryOut::class) {
-            return $startedAt->copy()->addMinutes($assessment->session_duration_minutes[array_key_first(TryOutService::TIMING_SESSIONS)]);
+            return $startedAt->copy()->addMinutes($assessment->session_duration_minutes[($assessment->session_format === 'flexible' ? 'session_1' : array_key_first(TryOutService::TIMING_SESSIONS))]);
         }
 
         return $assessment->duration_minutes === null ? null : $startedAt->copy()->addMinutes($assessment->duration_minutes);
@@ -75,6 +75,8 @@ class TryOutAttemptService
     {
         return $this->assessmentModel === TryOut::class ? [
             'timing_mode' => 'per_session',
+            'session_format' => $assessment->session_format,
+            'session_count' => $assessment->session_count,
             'session_duration_minutes' => $assessment->session_duration_minutes,
             'break_duration_minutes' => $assessment->break_duration_minutes,
         ] : [];
@@ -164,7 +166,9 @@ class TryOutAttemptService
 
     protected function attemptSessions(Model $attempt): array
     {
-        return TryOutService::SESSIONS;
+        return ($attempt->grading_snapshot['session_format'] ?? null) === 'flexible'
+            ? array_slice(TryOutService::FLEXIBLE_SESSIONS, 0, $attempt->grading_snapshot['session_count'], true)
+            : TryOutService::SESSIONS;
     }
 
     private function timingSessions(Model $attempt): array
@@ -216,10 +220,10 @@ class TryOutAttemptService
             $activeQuestions = $this->perSession($locked)
                 ? array_filter($locked->content_snapshot, fn ($question) => in_array($question['session'], $this->activeTimingCategories($locked), true))
                 : $locked->content_snapshot;
-            $allIds = array_map('strval', array_column($activeQuestions, 'id'));
+            $options = array_column($activeQuestions, 'options', 'id');
             foreach ($answers as $id => $answer) {
-                if (! in_array((string) $id, $allIds, true) || ! in_array($answer, ['A', 'B', 'C', 'D'], true)) {
-                    throw ValidationException::withMessages(['answers' => $this->attemptMessage('Only valid try out questions and A–D options allowed.')]);
+                if (! is_string($answer) || ! isset($options[$id]) || ! array_key_exists($answer, $options[$id])) {
+                    throw ValidationException::withMessages(['answers' => $this->attemptMessage('Choose an available option for an active question.')]);
                 }
             }
             $persisted = array_replace($locked->answers, $answers);
@@ -367,7 +371,7 @@ class TryOutAttemptService
     private function timingPayload(Model $attempt): array
     {
         return $this->perSession($attempt) ? [
-            'timing_mode' => 'per_session', 'phase' => $attempt->phase,
+            'timing_mode' => 'per_session', 'session_format' => $attempt->grading_snapshot['session_format'] ?? 'jlpt', 'phase' => $attempt->phase,
             'timing_sessions' => $this->timingSessions($attempt),
             'session_started_at' => $attempt->session_started_at?->toISOString(),
             'break_ends_at' => $attempt->break_ends_at?->toISOString(),
@@ -389,14 +393,14 @@ class TryOutAttemptService
             if ($review && $incorrectOnly && ($attempt->answers[$question['id']] ?? null) === $grade['correct_option']) {
                 continue;
             }
-            $item = array_intersect_key($question, array_flip(array_merge(['id', 'session', 'question', 'reading_passage', 'audio_url', 'instruction', 'japanese'], $this->content->imageFields())));
+            $item = array_intersect_key($question, array_flip(array_merge(['id', 'session', 'question', 'reading_passage', 'audio_url', 'audio_source', 'instruction', 'japanese'], $this->content->imageFields())));
             if (isset($question['passage_id'])) {
                 $passage = $attempt->grading_snapshot['passages'][$question['passage_id']] ?? null;
                 $item['passage'] = $passage !== null && $this->content->builderCapabilities()['images']
                     ? array_intersect_key($passage, array_flip(['id', 'title', 'body', 'image', 'image_alt', 'image_position', 'blocks']))
                     : $passage;
             }
-            $item['options'] = array_intersect_key($question['options'], array_flip(['A', 'B', 'C', 'D']));
+            $item['options'] = $question['options'];
             if ($review) {
                 $item += array_intersect_key($grade, array_flip(['correct_option', 'explanation', 'point_value']));
             }

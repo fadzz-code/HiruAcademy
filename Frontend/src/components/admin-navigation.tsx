@@ -3,11 +3,15 @@
 import Link from "next/link";
 import { useEditorNavigation } from "./admin-editor-navigation";
 import { usePathname, useRouter } from "next/navigation";
-import { LuLogOut } from "react-icons/lu";
+import { LuChevronDown, LuLogOut } from "react-icons/lu";
 import { useAuth } from "@/components/auth-provider";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { BrandLogo } from "@/components/brand-logo";
 import { adminGroups } from "@/lib/admin-console";
+import { useLearningRequest } from "@/components/learning-hooks";
+import { findTryOutCatalogProgram, loadActiveTryOutPrograms, tryOutCatalogPath, tryOutCatalogPrograms } from "@/lib/tryout-programs";
+
+const tryOutPath = "/admin/try-out";
 
 let savedSidebarScroll = 0;
 let savedMenuScroll = 0;
@@ -18,6 +22,12 @@ export function AdminNavigation({ current }: { current: string }) {
   const navigation = useEditorNavigation();
   const pathname = usePathname() || current;
   const [open, setOpen] = useState(false);
+  const tryOutCurrent = isActive(pathname, tryOutPath);
+  const [tryOutToggle, setTryOutToggle] = useState<{ path: string; open: boolean }>();
+  const tryOutOpen = tryOutToggle?.path === pathname ? tryOutToggle.open : tryOutCurrent;
+  const loadPrograms = useCallback((signal: AbortSignal) => tryOutOpen ? loadActiveTryOutPrograms(signal) : Promise.resolve([]), [tryOutOpen]);
+  const tryOutPrograms = useLearningRequest(loadPrograms, `admin-tryout-navigation-${tryOutOpen}`);
+  const activeTryOut = tryOutCurrent ? findTryOutCatalogProgram(tryOutPrograms.data ?? [], pathname.slice(tryOutPath.length + 1))?.scope : undefined;
   const router = useRouter();
   const { logout } = useAuth();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -75,5 +85,19 @@ export function AdminNavigation({ current }: { current: string }) {
     document.addEventListener("keydown", keydown);
     return () => { document.removeEventListener("keydown", keydown); document.body.style.overflow = previousOverflow; };
   }, [open]);
-  return <><button ref={trigger} className="admin-mobile-toggle" type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-controls="admin-sidebar" aria-label={open ? "Tutup navigasi admin" : "Buka navigasi admin"}><span aria-hidden="true">≡</span></button><aside ref={sidebar} id="admin-sidebar" className={`admin-sidebar ${open ? "open" : ""}`} aria-hidden={!open ? undefined : false}><div className="admin-brand"><BrandLogo/><p>ADMIN CONSOLE</p></div><nav aria-label="Navigasi admin">{adminGroups.map((group) => <section className="console-nav-group" key={group.label}><p>{group.label}</p>{group.items.map((item) => <Link key={item.href} href={item.href} className={`admin-nav-item ${isActive(pathname, item.href) ? "active" : ""}`} aria-current={isActive(pathname, item.href) ? "page" : undefined} onClick={event => { if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); const proceed = () => { setOpen(false); window.location.assign(item.href); }; if (navigation) navigation.request(proceed); else proceed(); }}>{item.label}</Link>)}</section>)}</nav><div className="admin-nav-footer"><Link href="/" className="admin-nav-item" onNavigate={event => { if (navigation) { event.preventDefault(); navigation.request(() => router.push("/")); } }}>Kembali ke Situs</Link>{logoutError && <p role="alert">{logoutError}</p>}<button type="button" className="admin-nav-item logout" disabled={loggingOut} onClick={() => navigation ? navigation.request(() => void handleLogout()) : void handleLogout()}><LuLogOut aria-hidden="true" />{loggingOut ? "Keluar…" : "Keluar"}</button></div></aside>{open && <div className="admin-mobile-backdrop" role="presentation" onMouseDown={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); }} />}</>;
+  function follow(event: MouseEvent<HTMLAnchorElement>, href: string) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const proceed = () => { setOpen(false); window.location.assign(href); };
+    if (navigation) navigation.request(proceed); else proceed();
+  }
+
+  return <><button ref={trigger} className="admin-mobile-toggle" type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-controls="admin-sidebar" aria-label={open ? "Tutup navigasi admin" : "Buka navigasi admin"}><span aria-hidden="true">≡</span></button><aside ref={sidebar} id="admin-sidebar" className={`admin-sidebar ${open ? "open" : ""}`} aria-hidden={!open ? undefined : false}><div className="admin-brand"><BrandLogo/><p>ADMIN CONSOLE</p></div><nav aria-label="Navigasi admin">{adminGroups.map((group) => <section className="console-nav-group" key={group.label}><p>{group.label}</p>{group.items.map((item) => item.href === tryOutPath ? <div className="admin-nav-group" key={item.href}>
+    <button type="button" className={`admin-nav-parent${tryOutCurrent ? " current" : ""}`} aria-expanded={tryOutOpen} onClick={() => setTryOutToggle({ path: pathname, open: !tryOutOpen })}>{item.label}<LuChevronDown aria-hidden="true" className={tryOutOpen ? "open" : ""} /></button>
+    {tryOutOpen && <div className="admin-submenu">{tryOutCatalogPrograms(tryOutPrograms.data ?? []).map(program => {
+      const href = tryOutCatalogPath(tryOutPath, program.segment);
+      const active = activeTryOut === program.scope;
+      return <Link key={program.scope} className={active ? "active" : ""} href={href} aria-current={active ? "page" : undefined} onClick={event => follow(event, href)}>{program.label}</Link>;
+    })}{tryOutPrograms.error && <button className="button" type="button" onClick={tryOutPrograms.retry}>Muat ulang program Try Out</button>}</div>}
+  </div> : <Link key={item.href} href={item.href} className={`admin-nav-item ${isActive(pathname, item.href) ? "active" : ""}`} aria-current={isActive(pathname, item.href) ? "page" : undefined} onClick={event => follow(event, item.href)}>{item.label}</Link>)}</section>)}</nav><div className="admin-nav-footer"><Link href="/" className="admin-nav-item" onNavigate={event => { if (navigation) { event.preventDefault(); navigation.request(() => router.push("/")); } }}>Kembali ke Situs</Link>{logoutError && <p role="alert">{logoutError}</p>}<button type="button" className="admin-nav-item logout" disabled={loggingOut} onClick={() => navigation ? navigation.request(() => void handleLogout()) : void handleLogout()}><LuLogOut aria-hidden="true" />{loggingOut ? "Keluar…" : "Keluar"}</button></div></aside>{open && <div className="admin-mobile-backdrop" role="presentation" onMouseDown={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); }} />}</>;
 }

@@ -8,7 +8,6 @@ use App\Models\TryOutQuestion;
 use App\Services\TryOutService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class AdminTryOutController extends Controller
 {
@@ -21,14 +20,15 @@ class AdminTryOutController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        return $this->collectionsResponse();
+        return $this->collectionsResponse($request);
     }
 
-    private function collectionsResponse(int $status = 200)
+    private function collectionsResponse(Request $request, int $status = 200)
     {
-        $groups = DB::table('try_outs')->join('programs', 'programs.id', '=', 'try_outs.program_id')
-            ->select('collection_id', 'programs.code', 'try_outs.status')->selectRaw('count(*) AS package_count')
-            ->groupBy('collection_id', 'programs.code', 'try_outs.status')->get()
+        $program = $request->validate(['program' => ['sometimes', ...TryOut::CATALOG_RULES]])['program'] ?? null;
+        $groups = TryOut::query()->forCatalog($program)->join('programs as catalog_programs', 'catalog_programs.id', '=', 'try_outs.program_id')
+            ->select('collection_id', 'catalog_programs.code', 'try_outs.status')->selectRaw('count(*) AS package_count')
+            ->groupBy('collection_id', 'catalog_programs.code', 'try_outs.status')->get()
             ->groupBy(fn ($row) => $row->collection_id ?? 'other');
         $summary = function (?int $id) use ($groups) {
             $rows = $groups->get($id ?? 'other', collect());
@@ -52,33 +52,35 @@ class AdminTryOutController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $content->saveCollection($request->all());
+        $request->validate(['program' => ['sometimes', ...TryOut::CATALOG_RULES]]);
+        $content->saveCollection($request->except('program'));
 
-        return $this->collectionsResponse(201);
+        return $this->collectionsResponse($request, 201);
     }
 
     public function updateCollection(Request $request, TryOutCollection $collection, TryOutService $content)
     {
         $this->authorizeAdmin($request);
 
-        $content->saveCollection($request->all(), $collection);
+        $request->validate(['program' => ['sometimes', ...TryOut::CATALOG_RULES]]);
+        $content->saveCollection($request->except('program'), $collection);
 
-        return $this->collectionsResponse();
+        return $this->collectionsResponse($request);
     }
 
     public function collectionDeletionSummary(Request $request, TryOutCollection $collection)
     {
         $this->authorizeAdmin($request);
 
-        $counts = TryOutCollection::query()->addSelect('year')->addSelect([
-            'question_count' => TryOutQuestion::query()->join('try_outs', 'try_outs.id', '=', 'try_out_questions.try_out_id')
-                ->whereColumn('try_outs.collection_id', 'try_out_collections.id')->selectRaw('count(*)'),
-        ])->withCount('tryOuts as package_count')->findOrFail($collection->id);
+        $program = $request->validate(['program' => TryOut::CATALOG_RULES])['program'];
+        $packages = $collection->tryOuts()->forCatalog($program)->select('try_outs.id');
+        $packageCount = (clone $packages)->count();
 
         return response()->json(['data' => [
-            'year' => $counts->year,
-            'package_count' => (int) $counts->package_count,
-            'question_count' => (int) $counts->question_count,
+            'year' => $collection->year,
+            'package_count' => $packageCount,
+            'question_count' => TryOutQuestion::whereIn('try_out_id', $packages->getQuery())->count(),
+            'shared' => $collection->tryOuts()->count() !== $packageCount,
         ]]);
     }
 
@@ -87,13 +89,14 @@ class AdminTryOutController extends Controller
         $this->authorizeAdmin($request);
 
         $confirmation = $request->validate([
+            'program' => TryOut::CATALOG_RULES,
             'year' => ['required', 'integer', 'between:1000,9999'],
             'package_count' => ['required', 'integer', 'min:0'],
             'question_count' => ['required', 'integer', 'min:0'],
         ]);
-        $content->deleteCollection($collection, $confirmation);
+        $content->deleteCollection($collection, $confirmation, $confirmation['program']);
 
-        return $this->collectionsResponse();
+        return $this->collectionsResponse($request);
     }
 
     public function index(Request $request, TryOutService $content)
@@ -101,10 +104,11 @@ class AdminTryOutController extends Controller
         $this->authorizeAdmin($request);
 
         $filters = $request->validate([
+            'program' => ['sometimes', ...TryOut::CATALOG_RULES],
             'collection' => ['sometimes', 'required', 'regex:/^(other|[1-9][0-9]{0,17})$/D'],
             'search' => ['nullable', 'string', 'max:255'],
         ]);
-        $query = TryOut::with(['program:id,code,name', 'collection:id,year,sort_order'])->withCount([
+        $query = TryOut::forCatalog($filters['program'] ?? null)->with(['program:id,code,name', 'collection:id,year,sort_order'])->withCount([
             'questions',
             'questions as published_questions_count' => fn (Builder $query) => $query->where('status', 'published'),
         ]);

@@ -88,10 +88,10 @@ class TryOutReportWorkbook
         }
     }
 
-    private function participantRows(TryOut $tryOut, array $filters, AdminTryOutReportService $reports): \Generator
+    private function participantRows(TryOut $tryOut, array $filters, AdminTryOutReportService $reports, array $sessionLabels): \Generator
     {
         $headers = ['Attempt ID', 'User ID', 'Nama', 'WhatsApp', 'Mulai (Jakarta)', 'Selesai (Jakarta)', 'Status', 'Raw Score', 'Final Score', 'Maksimum', 'Lulus'];
-        foreach (TryOutService::SESSIONS as $label) {
+        foreach ($sessionLabels as $label) {
             array_push($headers, $label.' Skor', $label.' Maksimum', $label.' Batas Lulus', $label.' Basis Batas', $label.' Lulus');
         }
         yield $headers;
@@ -100,7 +100,7 @@ class TryOutReportWorkbook
             $row = [$p['id'], $p['user_id'], $p['name'], $p['whatsapp'], $attempt->started_at?->copy()->timezone('Asia/Jakarta'),
                 $attempt->completed_at?->copy()->timezone('Asia/Jakarta'), $p['status'], $p['raw_score'], $p['final_score'], $p['max_score'], $p['overall_pass']];
             $sessions = array_column($p['sessions'], null, 'code');
-            foreach (array_keys(TryOutService::SESSIONS) as $code) {
+            foreach (array_keys($sessionLabels) as $code) {
                 $section = $sessions[$code] ?? [];
                 array_push($row, $section['earned'] ?? null, $section['max'] ?? null, $section['passing_score'] ?? null,
                     $section['passing_score_basis'] ?? null, $section['pass'] ?? null);
@@ -109,18 +109,18 @@ class TryOutReportWorkbook
         }
     }
 
-    private function questionRows(array $report): \Generator
+    private function questionRows(array $report, array $letters): \Generator
     {
-        yield ['Versi', 'Soal ID', 'Fingerprint', 'Sesi', 'Nomor', 'Soal', 'Pilihan A', 'Pilihan B', 'Pilihan C', 'Pilihan D', 'Kunci', 'Poin', 'Diterima', 'Tidak Diterima', 'Benar', 'Salah', 'Kosong', 'Benar (%)', 'A Jumlah', 'A (%)', 'B Jumlah', 'B (%)', 'C Jumlah', 'C (%)', 'D Jumlah', 'D (%)', 'Penjelasan', 'Judul Bacaan', 'Bacaan', 'Instruksi', 'Jepang', 'Audio URL'];
+        yield ['Versi', 'Soal ID', 'Fingerprint', 'Sesi', 'Nomor', 'Soal', ...array_map(fn ($letter) => 'Pilihan '.$letter, $letters), 'Kunci', 'Poin', 'Diterima', 'Tidak Diterima', 'Benar', 'Salah', 'Kosong', 'Benar (%)', ...array_merge(...array_map(fn ($letter) => [$letter.' Jumlah', $letter.' (%)'], $letters)), 'Penjelasan', 'Judul Bacaan', 'Bacaan', 'Instruksi', 'Jepang', 'Audio URL'];
         foreach ($report['questions'] as $q) {
-            $row = [$q['version'], $q['id'], $q['fingerprint'], $q['section'], $q['number'], $q['question']];
-            foreach (['A', 'B', 'C', 'D'] as $option) {
+            $row = [$q['version'], $q['id'], $q['fingerprint'], (TryOutService::SESSIONS + TryOutService::FLEXIBLE_SESSIONS)[$q['section']] ?? $q['section'], $q['number'], $q['question']];
+            foreach ($letters as $option) {
                 $row[] = $q['options'][$option] ?? '';
             }
             array_push($row, $q['correct_option'], $q['grading']['point_value'] ?? null, $q['received'], $q['not_received'],
                 $q['correct'], $q['wrong'], $q['unanswered'], $q['correct_percentage']);
-            foreach (['A', 'B', 'C', 'D'] as $option) {
-                array_push($row, $q['distribution'][$option]['count'], $q['distribution'][$option]['percentage']);
+            foreach ($letters as $option) {
+                array_push($row, $q['distribution'][$option]['count'] ?? null, $q['distribution'][$option]['percentage'] ?? null);
             }
             array_push($row, $q['grading']['explanation'] ?? '', $q['passage']['title'] ?? '',
                 $q['passage']['body'] ?? $q['content']['reading_passage'] ?? '', $q['content']['instruction'] ?? '',
@@ -129,9 +129,9 @@ class TryOutReportWorkbook
         }
     }
 
-    private function answerRows(TryOut $tryOut, array $filters, AdminTryOutReportService $reports): \Generator
+    private function answerRows(TryOut $tryOut, array $filters, AdminTryOutReportService $reports, array $letters): \Generator
     {
-        yield ['Attempt ID', 'User ID', 'Nama', 'Mulai (Jakarta)', 'Selesai (Jakarta)', 'Raw Score', 'Final Score', 'Lulus', 'Soal ID', 'Versi', 'Sesi', 'Nomor', 'Soal', 'Pilihan A', 'Pilihan B', 'Pilihan C', 'Pilihan D', 'Jawaban', 'Kunci', 'Hasil', 'Poin', 'Poin Diperoleh', 'Penjelasan', 'Judul Bacaan', 'Bacaan', 'Instruksi', 'Jepang', 'Audio URL'];
+        yield ['Attempt ID', 'User ID', 'Nama', 'Mulai (Jakarta)', 'Selesai (Jakarta)', 'Raw Score', 'Final Score', 'Lulus', 'Soal ID', 'Versi', 'Sesi', 'Nomor', 'Soal', ...array_map(fn ($letter) => 'Pilihan '.$letter, $letters), 'Jawaban', 'Kunci', 'Hasil', 'Poin', 'Poin Diperoleh', 'Penjelasan', 'Judul Bacaan', 'Bacaan', 'Instruksi', 'Jepang', 'Audio URL'];
         foreach ($reports->participantsQuery($tryOut, $filters)->lazyById(200, 'try_out_attempts.id', 'id') as $attempt) {
             foreach ($attempt->content_snapshot ?? [] as $index => $question) {
                 $q = $reports->questionVersion($question, $attempt->grading_snapshot ?? []);
@@ -141,8 +141,8 @@ class TryOutReportWorkbook
                 $row = [$attempt->id, $attempt->user_id, $attempt->participant_name,
                     $attempt->started_at?->copy()->timezone('Asia/Jakarta'), $attempt->completed_at?->copy()->timezone('Asia/Jakarta'),
                     $score, $score, $attempt->result_snapshot['overall_pass'] ?? null,
-                    $question['id'], $q['version'], $q['session'], $index + 1, $question['question'] ?? ''];
-                foreach (['A', 'B', 'C', 'D'] as $option) {
+                    $question['id'], $q['version'], (TryOutService::SESSIONS + TryOutService::FLEXIBLE_SESSIONS)[$q['session']] ?? $q['session'], $index + 1, $question['question'] ?? ''];
+                foreach ($letters as $option) {
                     $row[] = $question['options'][$option] ?? '';
                 }
                 array_push($row, $answer, $q['grading']['correct_option'] ?? null,
@@ -187,8 +187,19 @@ class TryOutReportWorkbook
             }
             $opened = true;
             $report = $reports->overview($tryOut, $filters, true);
-            $sheets = ['Ringkasan' => $this->summaryRows($report), 'Peserta' => $this->participantRows($tryOut, $filters, $reports),
-                'Analisis Soal' => $this->questionRows($report), 'Jawaban Individual' => $this->answerRows($tryOut, $filters, $reports)];
+            $sessionLabels = TryOutService::sessions($tryOut);
+            $knownLabels = TryOutService::SESSIONS + TryOutService::FLEXIBLE_SESSIONS;
+            $maxChoices = $tryOut->session_format === 'flexible' ? 3 : 4;
+            foreach ($report['questions'] as $question) {
+                $code = $question['section'];
+                if (isset($knownLabels[$code])) {
+                    $sessionLabels[$code] = $knownLabels[$code];
+                }
+                $maxChoices = max($maxChoices, count($question['options']));
+            }
+            $letters = array_slice(range('A', 'Z'), 0, $maxChoices);
+            $sheets = ['Ringkasan' => $this->summaryRows($report), 'Peserta' => $this->participantRows($tryOut, $filters, $reports, $sessionLabels),
+                'Analisis Soal' => $this->questionRows($report, $letters), 'Jawaban Individual' => $this->answerRows($tryOut, $filters, $reports, $letters)];
             $types = '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
             $workbook = '';
             $relations = '';

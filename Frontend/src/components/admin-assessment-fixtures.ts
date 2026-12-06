@@ -1,4 +1,4 @@
-import { assessmentSessions, tryOutTimingSessions } from "@/lib/assessment-attempt";
+import { assessmentSessions, flexibleSessionLabels, tryOutTimingSessions, type FlexibleSession, type TryOutAudioSource, type TryOutFormat } from "@/lib/assessment-attempt";
 import type { TryOutSessionCode } from "@/lib/admin-assessment-store";
 import type { AssessmentImage, AssessmentPassageBlock } from "@/lib/assessment-image";
 import { passageBlocksError } from "@/lib/assessment-passage-blocks";
@@ -27,6 +27,7 @@ export type AdminAssessmentQuestion = AssessmentImage & {
   passage: string;
   file: File | null;
   audioUrl?: string;
+  audioSource?: TryOutAudioSource;
   audioTitle?: string;
   pointValue?: number;
   order: string;
@@ -34,6 +35,8 @@ export type AdminAssessmentQuestion = AssessmentImage & {
 };
 export type AdminAssessment = {
   collectionId?: number | null;
+  sessionFormat?: TryOutFormat;
+  sessionCount?: number;
   studioRevision?: string;
   builderCapabilities?: { images: boolean; decimal_points: boolean };
   passages?: ({ id: string; title: string; body: string; blocks?: AssessmentPassageBlock[] | null } & AssessmentImage)[];
@@ -46,7 +49,7 @@ export type AdminAssessment = {
   session: string;
   part: string;
   duration: string;
-  sessionDurationMinutes?: Record<TryOutSessionCode, string> | null;
+  sessionDurationMinutes?: Partial<Record<TryOutSessionCode | FlexibleSession, string>> | null;
   breakDurationMinutes?: string;
   maxScore: string;
   passingScore: string;
@@ -62,7 +65,18 @@ export type AdminAssessmentSummary = Omit<AdminAssessment, "questions" | "passag
   publishedQuestionCount: number;
 };
 
-export function assessmentSections(item: Pick<AdminAssessment, "kind" | "context">): readonly string[] {
+type AssessmentFormat = Pick<AdminAssessment, "sessionFormat" | "sessionCount">;
+export function flexibleSessions(item: AssessmentFormat): FlexibleSession[] {
+  return item.sessionCount === 2 ? ["session_1", "session_2"] : ["session_1"];
+}
+export function assessmentSessionKeys(item: AssessmentFormat) {
+  return item.sessionFormat === "flexible" ? flexibleSessions(item) : assessmentSessions;
+}
+export function assessmentTimingKeys(item: AssessmentFormat) {
+  return item.sessionFormat === "flexible" ? flexibleSessions(item) : tryOutTimingSessions;
+}
+export function assessmentSections(item: Pick<AdminAssessment, "kind" | "context"> & AssessmentFormat): readonly string[] {
+  if (item.sessionFormat === "flexible") return flexibleSessions(item).map(session => flexibleSessionLabels[session]);
   return item.kind !== "mini" || !["DASAR", "SSW"].includes(item.context) ? jlptTryoutSessions : ["Chapter"];
 }
 export function orderedAssessmentQuestions(item: AdminAssessment) {
@@ -86,15 +100,16 @@ export function validAssessmentAudio(file: File | null) {
 function positiveInteger(value: string) {
   return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
 }
-export function tryOutTimingError(item: Pick<AdminAssessment, "sessionDurationMinutes" | "breakDurationMinutes">) {
-  if (tryOutTimingSessions.some(session => !positiveInteger(item.sessionDurationMinutes?.[session] ?? "") || Number(item.sessionDurationMinutes?.[session]) > 2147483647)) return "Isi durasi setiap sesi dengan bilangan bulat positif (menit).";
-  if (!positiveInteger(item.breakDurationMinutes ?? "") || Number(item.breakDurationMinutes) > 2147483647) return "Isi waktu istirahat dengan bilangan bulat positif (menit).";
+export function tryOutTimingError(item: Pick<AdminAssessment, "sessionDurationMinutes" | "breakDurationMinutes"> & AssessmentFormat) {
+  if (assessmentTimingKeys(item).some(session => !positiveInteger(item.sessionDurationMinutes?.[session] ?? "") || Number(item.sessionDurationMinutes?.[session]) > 2147483647)) return "Isi durasi setiap sesi dengan bilangan bulat positif (menit).";
+  if (assessmentTimingKeys(item).length > 1 && (!positiveInteger(item.breakDurationMinutes ?? "") || Number(item.breakDurationMinutes) > 2147483647)) return "Isi waktu istirahat dengan bilangan bulat positif (menit).";
   return "";
 }
-export function tryOutTimingTotals(item: Pick<AdminAssessment, "sessionDurationMinutes" | "breakDurationMinutes">) {
+export function tryOutTimingTotals(item: Pick<AdminAssessment, "sessionDurationMinutes" | "breakDurationMinutes"> & AssessmentFormat) {
   if (tryOutTimingError(item)) return null;
-  const work = tryOutTimingSessions.reduce((sum, session) => sum + Number(item.sessionDurationMinutes![session]), 0);
-  const rest = Number(item.breakDurationMinutes) * (tryOutTimingSessions.length - 1);
+  const work = assessmentTimingKeys(item).reduce((sum, session) => sum + Number(item.sessionDurationMinutes![session]), 0);
+  const breaks = assessmentTimingKeys(item).length - 1;
+  const rest = breaks ? Number(item.breakDurationMinutes) * breaks : 0;
   return { work, rest, total: work + rest };
 }
 export function assessmentImageError(content: AssessmentImage) {
@@ -108,23 +123,24 @@ export function assessmentPointValueError(value: number | undefined, kind: Admin
   return "";
 }
 export function assessmentQuestionError(question: AdminAssessmentQuestion, item: AdminAssessment) {
+  const flexible = item.sessionFormat === "flexible";
   if (item.kind === "tryout" && item.builderCapabilities?.images && assessmentImageError(question)) return assessmentImageError(question);
   if (!assessmentSections(item).includes(question.section)) return "Pilih sesi yang valid.";
-  if (!["Multiple choice", "Audio", "Reading"].includes(question.type) || (["DASAR", "SSW"].includes(item.context) && question.type !== "Multiple choice")) return "DASAR dan SSW hanya memakai Multiple choice.";
-  if (!placementText(question.prompt).trim() || question.answers.length !== 4 || question.answers.some((answer) => !placementText(answer).trim())) return "Isi pertanyaan dan pilihan A–D.";
-  if (!Number.isInteger(question.correctAnswer) || question.correctAnswer < 0 || question.correctAnswer > 3) return "Pilih jawaban benar A–D.";
+  if (!["Multiple choice", "Audio", "Reading"].includes(question.type) || (!flexible && ["DASAR", "SSW"].includes(item.context) && question.type !== "Multiple choice")) return "DASAR dan SSW hanya memakai Multiple choice.";
+  if (!placementText(question.prompt).trim() || (flexible ? question.answers.length < 3 || question.answers.length > 26 : question.answers.length !== 4) || question.answers.some(answer => !placementText(answer).trim())) return flexible ? "Isi pertanyaan dan 3–26 pilihan jawaban." : "Isi pertanyaan dan pilihan A–D.";
+  if (!Number.isInteger(question.correctAnswer) || question.correctAnswer < 0 || question.correctAnswer >= question.answers.length) return "Pilih kunci jawaban yang tersedia.";
   if (!/^\d+$/.test(question.order) || !Number.isSafeInteger(Number(question.order))) return "Urutan harus berupa bilangan bulat nonnegatif.";
   if (!["Draft", "Published"].includes(question.status)) return "Pilih status yang valid.";
   if (item.kind !== "mini" && assessmentPointValueError(question.pointValue, item.kind)) return assessmentPointValueError(question.pointValue, item.kind);
   if (question.japanese?.reading && !question.japanese.text.trim()) return "Isi Teks Jepang.";
   if (!validAssessmentAudio(question.file)) return "Pilih file audio yang valid dan tidak kosong.";
-  if (question.type !== "Audio" && question.file) return "File audio hanya untuk soal Audio.";
+  if (!flexible && question.type !== "Audio" && question.file) return "File audio hanya untuk soal Audio.";
   if (question.passageId) {
     if (!item.passages?.some(passage => passage.id === question.passageId)) return "Grup bacaan tidak ditemukan.";
-    if (question.section !== assessmentSections(item)[2] && !(item.kind === "tryout" && question.section === assessmentSections(item)[1])) return "Grup stimulus hanya untuk sesi Tata Bahasa Try Out atau Reading.";
+    if (!flexible && question.section !== assessmentSections(item)[2] && !(item.kind === "tryout" && question.section === assessmentSections(item)[1])) return "Grup stimulus hanya untuk sesi Tata Bahasa Try Out atau Reading.";
     if (item.questions.some(linked => linked.passageId === question.passageId && linked.section !== question.section)) return "Satu grup stimulus tidak boleh terhubung ke sesi berbeda.";
   }
-  if (question.type !== "Reading" && question.passage.trim()) return "Teks bacaan hanya untuk soal Reading.";
+  if (!flexible && question.type !== "Reading" && question.passage.trim()) return "Teks bacaan hanya untuk soal Reading.";
   return "";
 }
 export function assessmentQuestionLocation(question: AdminAssessmentQuestion, item: AdminAssessment) {
@@ -141,14 +157,14 @@ export function assessmentPassageError(passage: { title: string; body: string; b
 }
 export function assessmentError(item: AdminAssessment) {
   const contexts: readonly string[] = item.kind === "mini" ? miniAssessmentContexts : tryoutAssessmentContexts;
-  if (!contexts.includes(item.context) || !item.title.trim()) return "Isi judul dan pilih konteks yang valid.";
+  if ((item.kind === "tryout" ? !item.context : !contexts.includes(item.context)) || !item.title.trim()) return "Isi judul dan pilih konteks yang valid.";
   if (item.kind === "mini" && (!item.chapter.trim() || !positiveInteger(item.session) || !["1", "2"].includes(item.part))) return "Isi chapter, sesi, dan part yang valid.";
   if (item.kind === "tryout" && tryOutTimingError(item)) return tryOutTimingError(item);
   if (item.kind !== "tryout" && item.duration && !positiveInteger(item.duration)) return "Durasi harus berupa bilangan bulat positif.";
   if (!positiveInteger(item.maxScore) || !positiveInteger(item.order)) return "Skor maksimal dan urutan harus berupa bilangan bulat positif.";
   if (item.kind !== "mini") {
     if (item.passingScore !== "" && (!/^\d+$/.test(item.passingScore) || !Number.isSafeInteger(Number(item.passingScore)))) return "Passing score harus berupa bilangan bulat nonnegatif.";
-    if (item.sessionPassingScores != null && (Object.keys(item.sessionPassingScores).length !== assessmentSessions.length || assessmentSessions.some(session => !Number.isSafeInteger(item.sessionPassingScores?.[session]) || item.sessionPassingScores![session] < 0))) return "Passing score per sesi harus berupa bilangan bulat nonnegatif.";
+    if ((item.sessionFormat === "flexible" || item.sessionPassingScores != null) && assessmentSessionKeys(item).some(session => !Number.isSafeInteger(item.sessionPassingScores?.[session]) || item.sessionPassingScores![session] < 0)) return "Passing score per sesi harus berupa bilangan bulat nonnegatif.";
   }
   if (item.passingScore !== "" && (!/^\d+(\.\d+)?$/.test(item.passingScore) || !Number.isFinite(Number(item.passingScore)) || Number(item.passingScore) > Number(item.maxScore))) return "Passing score harus antara 0 dan skor maksimal, atau kosong.";
   if (!["Draft", "Published"].includes(item.status)) return "Pilih status yang valid.";
@@ -167,8 +183,8 @@ export function assessmentError(item: AdminAssessment) {
   if (item.status === "Published" && item.kind !== "mini") {
     const published = item.questions.filter(question => question.status === "Published");
     if (published.reduce((total, question) => total + (question.pointValue ?? 0), 0) !== Number(item.maxScore)) return `Total poin soal Published saat ini: ${published.reduce((total, question) => total + (question.pointValue ?? 0), 0)} dari ${item.maxScore}. Lengkapi poin sebelum mempublikasikan ${item.kind === "checkpoint" ? "Checkpoint" : "Try Out"}.`;
-    if (item.sessionPassingScores && assessmentSessions.some((session, index) => {
-      const maximum = published.filter(question => question.section === jlptTryoutSessions[index]).reduce((total, question) => total + (question.pointValue ?? 0), 0);
+    if (item.sessionPassingScores && assessmentSessionKeys(item).some((session, index) => {
+      const maximum = published.filter(question => question.section === assessmentSections(item)[index]).reduce((total, question) => total + (question.pointValue ?? 0), 0);
       return item.sessionPassingScores![session] > (item.kind === "tryout" ? Math.round(maximum) : maximum);
     })) return "Passing score per sesi harus antara 0 dan skor maksimal sesi.";
   }
@@ -176,7 +192,7 @@ export function assessmentError(item: AdminAssessment) {
     if (item.kind === "mini" && (!item.duration || item.passingScore === "")) return "OPEN: isi durasi dan passing score sebelum publish.";
     if (!item.questions.some((question) => question.status === "Published")) return "Tambahkan soal Published sebelum publish.";
     if (item.kind !== "mini" && assessmentSections(item).filter(section => item.kind !== "checkpoint" || section !== jlptTryoutSessions[3]).some((section) => !item.questions.some((question) => question.section === section && question.status === "Published"))) return "Setiap sesi membutuhkan soal Published.";
-    const missingMedia = orderedAssessmentQuestions(item).filter(question => question.status === "Published" && ((question.type === "Audio" && !question.file && !question.audioUrl?.trim()) || (question.type === "Reading" && !question.passageId && !placementText(question.passage).trim())));
+    const missingMedia = orderedAssessmentQuestions(item).filter(question => question.status === "Published" && item.sessionFormat !== "flexible" && ((question.type === "Audio" && !question.file && !question.audioUrl?.trim()) || (question.type === "Reading" && !question.passageId && !placementText(question.passage).trim())));
     if (missingMedia.length) return missingMedia.map(question => `${assessmentQuestionLocation(question, item)}: ${question.type === "Audio" ? "Unggah audio atau isi URL audio" : "Isi teks bacaan"} sebelum publish.`).join("\n");
   }
   return "";

@@ -19,9 +19,9 @@ const env = {
 };
 const schema = spawnSync("php", ["tests/prepare-schema.php"], { cwd: resolve("../Backend"), env, stdio: "inherit" });
 if (schema.error || schema.status !== 0) process.exit(1);
-const fixture = spawnSync("php", ["tests/laravel-browser-fixture.php"], { env, stdio: "inherit" });
+const fixture = spawnSync("php", [process.argv.includes("--tryout-program") ? "tests/tryout-program-fixture.php" : "tests/laravel-browser-fixture.php"], { env, stdio: "inherit" });
 if (fixture.error || fixture.status !== 0) process.exit(1);
-const server = spawn("php", ["-S", "localhost:8001", resolve("tests/laravel-browser-router.php")], { cwd: resolve("../Backend/public"), env, stdio: "inherit" });
+const server = spawn("php", ["-d", "variables_order=EGPCS", "-S", "localhost:8001", resolve("tests/laravel-browser-router.php")], { cwd: resolve("../Backend/public"), env, stdio: "inherit" });
 server.on("error", () => process.exit(1));
 server.on("exit", code => process.exit(code ?? 1));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => server.kill(signal));

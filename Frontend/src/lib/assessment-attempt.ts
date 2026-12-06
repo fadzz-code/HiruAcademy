@@ -1,10 +1,16 @@
 import { apiRequest, ApiError } from "./api";
 import type { AssessmentImage, AssessmentPassageBlock } from "./assessment-image";
 
-export type AttemptQuestion = AssessmentImage & { id: number; category?: "vocabulary" | "grammar" | "reading" | "audio"; instruction?: string | null; japanese?: { text: string; reading?: string | null } | null; question?: string; prompt?: string; session?: string | number; part?: number; duration_minutes?: number; title?: string; options: Record<string, string>; audio_url?: string | null; audio_url_resolved_url?: string | null; image_url?: string | null; reading_passage?: string | null; passage?: AssessmentImage & { id?: number; title: string; body: string; blocks?: AssessmentPassageBlock[] | null }; correct_option?: string; explanation?: string | null; selected_answer?: string | null; status?: string };
+export const flexibleSessionLabels = { session_1: "Sesi 1", session_2: "Sesi 2" } as const;
+export type FlexibleSession = keyof typeof flexibleSessionLabels;
+export type TryOutFormat = "jlpt" | "flexible";
+export type TryOutAudioSource = "none" | "live" | "file";
+export const optionLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+export type AttemptQuestion = AssessmentImage & { id: number; category?: "vocabulary" | "grammar" | "reading" | "audio"; instruction?: string | null; japanese?: { text: string; reading?: string | null } | null; question?: string; prompt?: string; session?: string | number; part?: number; duration_minutes?: number; title?: string; options: Record<string, string>; audio_source?: TryOutAudioSource | null; audio_url?: string | null; audio_url_resolved_url?: string | null; image_url?: string | null; reading_passage?: string | null; passage?: AssessmentImage & { id?: number; title: string; body: string; blocks?: AssessmentPassageBlock[] | null }; correct_option?: string; explanation?: string | null; selected_answer?: string | null; status?: string };
 export type AttemptResult = { correct: number; wrong: number; unanswered: number; total?: number; percentage?: number; earned?: number; max?: number; passed?: boolean; passing_score?: number; overall_pass?: boolean | null; total_passing_score?: number | null; recommendation_level?: string | null; sessions?: { code: string; label: string; earned: number; max: number; correct: number; wrong: number; unanswered: number; passing_score: number; passing_score_basis?: "points" | "correct_answers"; pass: boolean }[] };
 export type MiniQuestion = AttemptQuestion & { session: number; part: number; duration_minutes: number };
-export type ServerAttempt = { timing_mode?: "per_session"; phase?: "session" | "break" | "review"; session_started_at?: string | null; break_ends_at?: string | null; session_duration_minutes?: Partial<Record<(typeof assessmentSessions)[number] | TryOutTimingSession, number>>; break_duration_minutes?: number; adaptive?: boolean; question_limit?: number; passing_score?: number; request_started_at?: number; received_at?: number; session?: number; part?: number; duration_minutes?: number; server_now?: string; kind?: string; chapter_id?: number; id: number; status: "in_progress" | "completed"; revision?: number; scoring_version?: string; current_session?: number; active_sessions?: (typeof assessmentSessions)[number][]; completed_sessions?: string[]; questions: AttemptQuestion[]; answers: Record<string, string>; result: AttemptResult | null; expires_at?: string | null; started_at?: string; completed_at?: string | null };
+export type ServerAttempt = { session_format?: TryOutFormat; timing_sessions?: Record<string, string>; timing_mode?: "per_session"; phase?: "session" | "break" | "review"; session_started_at?: string | null; break_ends_at?: string | null; session_duration_minutes?: Partial<Record<(typeof assessmentSessions)[number] | TryOutTimingSession | FlexibleSession, number>>; break_duration_minutes?: number; adaptive?: boolean; question_limit?: number; passing_score?: number; request_started_at?: number; received_at?: number; session?: number; part?: number; duration_minutes?: number; server_now?: string; kind?: string; chapter_id?: number; id: number; status: "in_progress" | "completed"; revision?: number; scoring_version?: string; current_session?: number; active_sessions?: (typeof assessmentSessions)[number][]; completed_sessions?: string[]; questions: AttemptQuestion[]; answers: Record<string, string>; result: AttemptResult | null; expires_at?: string | null; started_at?: string; completed_at?: string | null };
 export const assessmentSessions = ["vocabulary_kanji", "grammar", "reading", "audio"] as const;
 export const assessmentSessionLabels = ["Kosakata & Kanji", "Tata Bahasa", "Reading (Dokkai)", "Audio (Choukai)"] as const;
 export const tryOutTimingSessions = ["vocabulary_kanji", "grammar_reading", "audio"] as const;
@@ -13,14 +19,20 @@ export const tryOutTimingSessionLabels = ["Kosakata & Kanji", "Tata Bahasa & Rea
 export const tryOutTimingCategories: Record<TryOutTimingSession, readonly (typeof assessmentSessions)[number][]> = {
   vocabulary_kanji: ["vocabulary_kanji"], grammar_reading: ["grammar", "reading"], audio: ["audio"],
 };
-export function normalizeTryOutDurations(durations?: Partial<Record<(typeof assessmentSessions)[number] | TryOutTimingSession, number>>): Partial<Record<TryOutTimingSession, number>> {
+export function normalizeTryOutDurations(durations?: Partial<Record<(typeof assessmentSessions)[number] | TryOutTimingSession | FlexibleSession, number>>): Partial<Record<TryOutTimingSession | FlexibleSession, number>> {
   return {
+    ...(durations?.session_1 !== undefined ? { session_1: durations.session_1 } : {}),
+    ...(durations?.session_2 !== undefined ? { session_2: durations.session_2 } : {}),
     ...(durations?.vocabulary_kanji !== undefined ? { vocabulary_kanji: durations.vocabulary_kanji } : {}),
     ...(durations?.grammar_reading !== undefined ? { grammar_reading: durations.grammar_reading } : durations?.grammar !== undefined && durations?.reading !== undefined ? { grammar_reading: durations.grammar + durations.reading } : {}),
     ...(durations?.audio !== undefined ? { audio: durations.audio } : {}),
   };
 }
 export function attemptTimingGroups(attempt: ServerAttempt) {
+  if (attempt.session_format === "flexible") {
+    return (Object.keys(flexibleSessionLabels) as FlexibleSession[]).filter(key => Object.hasOwn(attempt.timing_sessions ?? {}, key))
+      .map(key => ({ key, label: flexibleSessionLabels[key], categories: [key] }));
+  }
   return attempt.session_duration_minutes && Object.hasOwn(attempt.session_duration_minutes, "grammar_reading")
     ? tryOutTimingSessions.map((key, index) => ({ key, label: tryOutTimingSessionLabels[index], categories: tryOutTimingCategories[key] }))
     : assessmentSessions.map((key, index) => ({ key, label: assessmentSessionLabels[index], categories: [key] as readonly (typeof assessmentSessions)[number][] }));

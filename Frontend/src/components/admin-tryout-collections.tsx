@@ -9,13 +9,13 @@ import styles from "./admin-tryout-builder.module.css";
 
 function Publication({ counts, name }: { counts: TryOutCollectionCounts; name: string }) {
   return <div className={styles.publication}>
-    <p>{counts.levels.length ? counts.levels.join(" · ") : "Belum ada level"}</p>
+    <p>{counts.levels.length ? counts.levels.join(" · ") : "Belum ada program"}</p>
     <dl><div><dt>Paket</dt><dd>{counts.package_count}</dd></div><div><dt>Published</dt><dd>{counts.published_count}</dd></div><div><dt>Draft</dt><dd>{counts.draft_count}</dd></div></dl>
     <progress aria-label={`Progres publikasi ${name}`} aria-valuetext={`${counts.published_count} dari ${counts.package_count} paket Published`} max={counts.package_count || 1} value={counts.published_count} />
   </div>;
 }
 
-export function AdminTryOutCollections({ summary, loading, onChange, onOpen }: { summary?: TryOutCollections; loading: boolean; onChange: (items: TryOutCollections) => void; onOpen: (id: number | null) => void }) {
+export function AdminTryOutCollections({ title, scope, create, summary, loading, onChange, onOpen }: { title: string; scope?: string; create?: () => void; summary?: TryOutCollections; loading: boolean; onChange: (items: TryOutCollections) => void; onOpen: (id: number | null) => void }) {
   const [draft, setDraft] = useState<{ id?: number; year: string }>();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -33,7 +33,7 @@ export function AdminTryOutCollections({ summary, loading, onChange, onOpen }: {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError("");
     try {
-      onChange(await saveTryOutCollection(id, settings));
+      onChange(await saveTryOutCollection(id, settings, scope));
       setDraft(undefined);
     } catch (cause) { setError(adminTryOutError(cause)); }
     finally { lock.current = false; setBusy(false); }
@@ -43,22 +43,23 @@ export function AdminTryOutCollections({ summary, loading, onChange, onOpen }: {
   const groups = summary ? [...collections, summary.other] : [];
   const selected = collections.find(item => item.id === draft?.id);
   async function confirmRemoval(id: number) {
+    if (!scope) return;
     deletionRequest.current?.abort();
     const controller = new AbortController();
     deletionRequest.current = controller;
     setError(""); setDeletion(undefined); setConfirmDelete(true);
     try {
-      const counts = await loadTryOutCollectionDeletion(id, controller.signal);
+      const counts = await loadTryOutCollectionDeletion(id, controller.signal, scope);
       if (!controller.signal.aborted) setDeletion(counts);
     } catch (cause) {
       if (!controller.signal.aborted) setError(`Gagal memuat isi koleksi. ${adminTryOutError(cause)}`);
     }
   }
   async function remove() {
-    if (lock.current || !selected || !deletion || error) return;
+    if (lock.current || !selected || !deletion || deletion.shared || !scope || error) return;
     lock.current = true; setBusy(true); setError(""); setMessage("");
     try {
-      onChange(await deleteTryOutCollection(selected.id, deletion));
+      onChange(await deleteTryOutCollection(selected.id, deletion, scope));
       setConfirmDelete(false);
       setDraft(undefined);
       setMessage(`Koleksi Try Out ${deletion.year} berhasil dihapus.`);
@@ -71,7 +72,7 @@ export function AdminTryOutCollections({ summary, loading, onChange, onOpen }: {
     setError(""); setConfirmDelete(false);
   }
   return <>
-    <AdminPageHeader title="Koleksi Tahun Try Out" description="Susun paket simulasi JLPT berdasarkan tahun." actions={<button ref={addYear} className="button button-primary" type="button" disabled={busy || !summary} onClick={() => { setError(""); setDraft({ year: "" }); }}>Tambah Tahun</button>} />
+    <AdminPageHeader title={title} description="Susun paket simulasi berdasarkan tahun." actions={<>{create && <button className="button button-primary" type="button" disabled={busy || !summary} onClick={create}>Buat {title}</button>}<button ref={addYear} className={`button${create ? "" : " button-primary"}`} type="button" disabled={busy || !summary} onClick={() => { setError(""); setDraft({ year: "" }); }}>Tambah Tahun</button></>} />
     {error && !draft && <p role="alert">{error}</p>}
     <div role="status">{message && <p>{message}</p>}</div>
     {loading && !summary && <LoadingSkeleton variant="cards" rows={3} label="Memuat koleksi Try Out…" />}
@@ -104,7 +105,7 @@ export function AdminTryOutCollections({ summary, loading, onChange, onOpen }: {
     <AdminDialog className={styles.yearDialog} open={Boolean(draft) && !confirmDelete} title={draft?.id ? "Pengaturan Koleksi" : "Tambah Tahun"} initialFocusRef={yearInput} close={() => { if (!busy) setDraft(undefined); }}>
       {draft && <>
         <form className={styles.yearForm} onSubmit={event => { event.preventDefault(); void save(draft.id, { year: Number(draft.year) }); }}>
-          <p className={styles.yearNote}>{draft.id ? "Ubah tahun dan lihat ringkasan paket dalam koleksi ini." : "Buat koleksi tahun untuk mengelompokkan paket Try Out."}</p>
+          <p className={styles.yearNote}>{draft.id ? "Perubahan tahun dan posisi koleksi berlaku untuk semua program yang menggunakannya." : "Buat koleksi tahun untuk mengelompokkan paket Try Out."}</p>
           <div className={`admin-field ${styles.yearField}`}>
             <label htmlFor="tryout-collection-year">Tahun Koleksi</label>
             <input id="tryout-collection-year" aria-describedby="tryout-collection-year-help" ref={yearInput} type="number" required min={1000} max={9999} step={1} value={draft.year} onChange={event => setDraft({ ...draft, year: event.target.value })} />
@@ -121,7 +122,7 @@ export function AdminTryOutCollections({ summary, loading, onChange, onOpen }: {
             <button className="button button-primary" type="submit" disabled={busy}>{draft.id ? "Simpan Perubahan" : "Simpan"}</button>
           </div>
         </form>
-        {selected && <div className={styles.yearDanger}>
+        {selected && scope && <div className={styles.yearDanger}>
           <p className={styles.yearNote}>Menghapus koleksi juga menghapus seluruh paket, soal, dan bacaan di dalamnya secara permanen.</p>
           <button className={`button ${styles.collectionDelete}`} type="button" disabled={busy} onClick={() => void confirmRemoval(selected.id)}><LuTrash2 aria-hidden="true" /> Hapus Koleksi</button>
         </div>}
@@ -132,9 +133,9 @@ export function AdminTryOutCollections({ summary, loading, onChange, onOpen }: {
       Hapus Try Out {deletion?.year ?? selected?.year}?
     </>} actions={<>
       <button ref={cancelDelete} className="button" type="button" disabled={busy} onClick={cancelRemoval}>Batal</button>
-      <button className={`button ${styles.collectionDelete} ${styles.deleteAll}`} type="button" disabled={busy || !deletion || Boolean(error)} onClick={() => void remove()}>{busy ? "Menghapus…" : "Hapus Semua"}</button>
+      <button className={`button ${styles.collectionDelete} ${styles.deleteAll}`} type="button" disabled={busy || !deletion || deletion.shared || Boolean(error)} onClick={() => void remove()}>{busy ? "Menghapus…" : "Hapus Semua"}</button>
     </>}>
-      {deletion ? <>
+      {deletion?.shared ? <p role="alert">Koleksi dipakai program lain dan tidak dapat dihapus. Kelola paket program ini secara terpisah.</p> : deletion ? <>
         <p>Koleksi ini berisi <strong>{deletion.package_count} paket Try Out</strong>. Jika dihapus, seluruh paket, soal, dan bacaan terkait juga akan dihapus.</p>
         <dl className={styles.deleteSummary}>
           <div><dt>Koleksi tahun</dt><dd>{deletion.year}</dd></div>

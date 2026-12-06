@@ -169,7 +169,7 @@ class AdminTryOutReportService
                     'number' => $index + 1, 'question' => $question['question'] ?? '', 'options' => $question['options'] ?? [],
                     'correct_option' => $version['grading']['correct_option'] ?? null,
                     'received' => 0, 'correct' => 0, 'wrong' => 0, 'unanswered' => 0,
-                    'distribution' => array_fill_keys(['A', 'B', 'C', 'D'], ['count' => 0, 'percentage' => 0])];
+                    'distribution' => array_fill_keys(array_keys($question['options'] ?? []), ['count' => 0, 'percentage' => 0])];
                 $questions[$key]['received']++;
                 $answer = $attempt->answers[$question['id']] ?? null;
                 $outcome = $this->outcome($answer, $version['grading']);

@@ -17,7 +17,7 @@ import { learningMembership } from "@/lib/learning-api";
 
 type RouteKind = "dashboard" | "levels" | "journey" | "learning" | "video" | "grammar" | "kanji" | "flashcards" | "audio" | "reading" | "mini-checkpoint" | "checkpoint" | "tryout" | "schedule" | "class-detail" | "replay" | "replay-player" | "mini";
 
-export function StaticStudentRoute({ kind, level, chapter }: { kind: RouteKind; level?: string; chapter?: string }) {
+export function StaticStudentRoute({ kind, level, chapter, programSegment }: { kind: RouteKind; level?: string; chapter?: string; programSegment?: string }) {
   if (kind === "dashboard") return <LearningDashboard />;
   if (kind === "levels" || kind === "journey") return <LearningJourney level={kind === "journey" ? level : undefined} />;
   if (kind === "learning" || kind === "video" || kind === "grammar" || kind === "kanji" || kind === "flashcards") {
@@ -27,7 +27,7 @@ export function StaticStudentRoute({ kind, level, chapter }: { kind: RouteKind; 
   if (kind === "audio" || kind === "reading" || kind === "mini-checkpoint") {
     return level && chapter ? <AssessmentRoute key={`${level}/${chapter}/${kind}`} kind={kind} level={level} chapter={chapter} /> : <LearningJourney />;
   }
-  return <StudentServiceRoute kind={kind} />;
+  return <StudentServiceRoute kind={kind} programSegment={programSegment} />;
 }
 
 function AssessmentRoute({ kind, level, chapter }: { kind: "audio" | "reading" | "mini-checkpoint"; level: string; chapter: string }) {
@@ -37,11 +37,11 @@ function AssessmentRoute({ kind, level, chapter }: { kind: "audio" | "reading" |
   return <LearningShell membership={learningMembership(request.data.access)} level={level} programName={request.data.program.name} chapter={chapter} displayNumber={request.data.chapter.display_number} current={kind === "audio" ? "audio" : "reading"} breadcrumbLabel={kind === "mini-checkpoint" ? "Mini Checkpoint" : kind === "audio" ? "Audio" : "Reading"}><ChapterAssessment context={request.data} level={level} chapterSlug={chapter} kind={kind === "mini-checkpoint" ? "mini" : kind} /></LearningShell>;
 }
 
-function StudentServiceRoute({ kind }: { kind: RouteKind }) {
+function StudentServiceRoute({ kind, programSegment }: { kind: RouteKind; programSegment?: string }) {
   const request = useLearningCatalog();
   if (!request.data) return request.error ? <main className="supporting-main"><p role="alert">{request.error}</p><button type="button" onClick={request.retry}>Coba Lagi</button></main> : <StudentLoading shell={(kind === "tryout" || kind === "checkpoint") ? "supporting" : "sensei"} variant={kind === "replay-player" ? "learning" : "cards"} label="Memuat…" />;
   const membership = learningMembership(request.data.access);
-  if (kind === "tryout" || kind === "checkpoint") return <SenseiTryoutScreen membership={membership} kind={kind} />;
+  if (kind === "tryout" || kind === "checkpoint") return <SenseiTryoutScreen membership={membership} kind={kind} programSegment={programSegment} programs={request.data.programs} />;
   if (kind === "class-detail") return <ClassDetailScreen membership={membership} />;
   if (kind === "replay-player") return <ReplayPlayerScreen membership={membership} />;
   if (kind === "mini") return <MiniCheckpointScreen membership={membership} resolvedCatalog={request.data} />;

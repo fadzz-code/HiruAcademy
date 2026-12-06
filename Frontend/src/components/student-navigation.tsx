@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LuBell, LuEllipsis, LuHouse, LuLockKeyhole, LuLogOut, LuMenu, LuMessagesSquare, LuRoute, LuTrendingUp, LuUser, LuX } from "react-icons/lu";
 import type { IconType } from "react-icons";
 import { BrandLogo } from "@/components/brand-logo";
 import type { Membership } from "@/lib/dashboard-mock";
+import { useLearningRequest } from "@/components/learning-hooks";
+import { findTryOutCatalogProgram, loadActiveTryOutPrograms, tryOutCatalogPath, tryOutCatalogPrograms } from "@/lib/tryout-programs";
 
 export type StudentNavKey = "dashboard" | "journey" | "practice" | "flashcards" | "library" | "tryout" | "schedule" | "replay" | "checkpoint" | "mini-checkpoint" | "community" | "ask-sensei" | "progress" | "leaderboard" | "certificate" | "notifications" | "profile" | "testimonial" | "membership" | "invoice" | "affiliate";
 type Entitlement = "available" | "limited" | "readOnly" | "locked";
@@ -109,6 +111,12 @@ export function StudentNavigation({ membership }: { membership: Membership }) {
   }
 
   const current = resolveStudentNavKey(pathname);
+  const [tryOutToggle, setTryOutToggle] = useState<{ path: string; open: boolean }>();
+  const tryOutOpen = tryOutToggle?.path === pathname ? tryOutToggle.open : current === "tryout";
+  const loadPrograms = useCallback((signal: AbortSignal) => tryOutOpen ? loadActiveTryOutPrograms(signal) : Promise.resolve([]), [tryOutOpen]);
+  const tryOutPrograms = useLearningRequest(loadPrograms, `student-tryout-programs-${tryOutOpen}`);
+  const tryOutSegment = current === "tryout" ? (pathname.split("/")[2] ?? "") : undefined;
+  const activeTryOut = tryOutSegment === undefined ? undefined : findTryOutCatalogProgram(tryOutPrograms.data ?? [], tryOutSegment)?.scope;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -180,7 +188,9 @@ export function StudentNavigation({ membership }: { membership: Membership }) {
         const Icon = item.icon;
         if (item.children && item.entitlement !== "locked") {
           const open = item.active || expanded[item.label] === true;
-          return <div className="student-nav-group" key={item.label}><button className={`student-nav-item student-nav-parent state-${stateClass}`} type="button" aria-expanded={open} onClick={() => setExpanded((state) => ({ ...state, [item.label]: !open }))}><span aria-hidden="true"><Icon /></span>{item.label}<i className={open ? "open" : ""} aria-hidden="true">⌄</i></button>{open && <div className="student-submenu">{item.children.map((child) => { const active = child.key === current; return child.entitlement === "locked" ? <button className={`${active ? "active " : ""}locked`} type="button" aria-current={active ? "page" : undefined} onClick={(event) => openModal(child.label, "membershipLock", event.currentTarget)} key={child.key}><span>{child.label}</span><LuLockKeyhole aria-hidden="true" /></button> : <a className={active ? "active" : ""} href={child.href} aria-current={active ? "page" : undefined} onClick={() => setMobileOpen(false)} key={child.key}>{child.label}</a>; })}</div>}</div>;
+          return <div className="student-nav-group" key={item.label}><button className={`student-nav-item student-nav-parent state-${stateClass}`} type="button" aria-expanded={open} onClick={() => setExpanded((state) => ({ ...state, [item.label]: !open }))}><span aria-hidden="true"><Icon /></span>{item.label}<i className={open ? "open" : ""} aria-hidden="true">⌄</i></button>{open && <div className="student-submenu">{item.children.map((child) => { const active = child.key === current;
+            if (child.key === "tryout") return <div key={child.key}><button type="button" className={`student-tryout-toggle${active ? " active" : ""}`} aria-expanded={tryOutOpen} onClick={() => setTryOutToggle({ path: pathname, open: !tryOutOpen })}>Try Out <i aria-hidden="true" className={tryOutOpen ? "open" : ""}>⌄</i></button>{tryOutOpen && <div className="student-submenu">{tryOutCatalogPrograms(tryOutPrograms.data ?? []).map(program => <a key={program.scope} className={activeTryOut === program.scope ? "active" : ""} aria-current={activeTryOut === program.scope ? "page" : undefined} href={`${tryOutCatalogPath("/tryout", program.segment)}?membership=${membership}`} onClick={() => setMobileOpen(false)}>{program.label}</a>)}{tryOutPrograms.error && <button type="button" onClick={tryOutPrograms.retry}>Muat ulang program Try Out</button>}</div>}</div>;
+            return child.entitlement === "locked" ? <button className={`${active ? "active " : ""}locked`} type="button" aria-current={active ? "page" : undefined} onClick={(event) => openModal(child.label, "membershipLock", event.currentTarget)} key={child.key}><span>{child.label}</span><LuLockKeyhole aria-hidden="true" /></button> : <a className={active ? "active" : ""} href={child.href} aria-current={active ? "page" : undefined} onClick={() => setMobileOpen(false)} key={child.key}>{child.label}</a>; })}</div>}</div>;
         }
         if (item.entitlement !== "locked" && item.implementation === "implemented" && item.href) return <a className={`student-nav-item state-${stateClass}`} href={item.href} aria-current={item.active ? "page" : undefined} onClick={() => setMobileOpen(false)} key={item.label}><span aria-hidden="true"><Icon /></span>{item.label}</a>;
         const variant = item.entitlement === "locked" ? "membershipLock" : "notImplemented";

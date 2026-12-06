@@ -37,7 +37,7 @@ import "./assessment-layout.css";
 import "./answer-review.css";
 import "./tryout-timing.css";
 
-import { assessmentSessions, assessmentSessionLabels, attemptTimingGroups, normalizeTryOutDurations, tryOutTimingSessions, tryOutTimingSessionLabels, tryOutRemaining, type AttemptDomain } from "@/lib/assessment-attempt";
+import { assessmentSessions, assessmentSessionLabels, attemptTimingGroups, flexibleSessionLabels, normalizeTryOutDurations, tryOutRemaining, type FlexibleSession, type AttemptDomain } from "@/lib/assessment-attempt";
 
 
 
@@ -65,7 +65,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
   const loadInfo = useCallback((signal: AbortSignal) => tryoutExperience && !miniExperience && !resultOnly
 
-    ? apiRequest<{ data: { duration_minutes: number | null; max_score: number; sessions: Record<string, string>; timing_mode?: string; session_duration_minutes?: Record<string, number>; break_duration_minutes?: number } }>(path.replace(/\/attempts$/, ""), { signal }).then(response => response.data)
+    ? apiRequest<{ data: { duration_minutes: number | null; max_score: number; total_passing_score?: number | null; session_passing_scores?: Record<string, number> | null; sessions: Record<string, string>; timing_mode?: string; session_format?: string; timing_sessions?: Record<string, string>; session_duration_minutes?: Record<string, number>; break_duration_minutes?: number } }>(path.replace(/\/attempts$/, ""), { signal }).then(response => response.data)
 
     : Promise.resolve(undefined), [tryoutExperience, miniExperience, path, resultOnly]);
 
@@ -190,6 +190,9 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
   const expiryRetry = useRef({ key: "", failures: 0, after: 0 });
 
   const attempt = flow.attempt;
+  const flexible = domain === "tryout" && attempt?.session_format === "flexible";
+  const prestartFlexible = domain === "tryout" && info.data?.session_format === "flexible";
+  const labelFor = (session?: string | number) => flexible ? flexibleSessionLabels[session as FlexibleSession] : assessmentSessionLabels[assessmentSessions.findIndex(code => code === session)];
   const perSession = domain === "tryout" && attempt?.timing_mode === "per_session";
   const lockedReview = perSession && attempt?.status === "in_progress" && attempt?.phase === "review";
   const sessionLocked = perSession && attempt?.status === "in_progress" && !lockedReview;
@@ -197,15 +200,13 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
   const timingGroups = attempt ? attemptTimingGroups(attempt) : [];
   const activeGroup = timingGroups[attempt?.current_session ?? 0];
   const activeSession = activeGroup?.key ?? assessmentSessions[0];
-  const activeSessions = sessionLocked ? activeGroup?.categories ?? [] : domain === "checkpoint" ? attempt?.active_sessions ?? assessmentSessions : assessmentSessions;
+  const activeSessions = sessionLocked ? activeGroup?.categories ?? [] : flexible ? timingGroups.map(group => group.key) : domain === "checkpoint" ? attempt?.active_sessions ?? assessmentSessions : assessmentSessions;
   const combinedSession = sessionLocked && activeSession === "grammar_reading";
   const prestartPerSession = domain === "tryout" && info.data?.timing_mode === "per_session";
   const sessionDurations = normalizeTryOutDurations(info.data?.session_duration_minutes);
-  const prestartSessions = prestartPerSession ? tryOutTimingSessions.map((code, index) => [code, tryOutTimingSessionLabels[index]] as const) : Object.entries(info.data?.sessions ?? {});
+  const prestartSessions = Object.entries((prestartPerSession ? info.data?.timing_sessions : info.data?.sessions) ?? {});
   const totalMinutes = prestartPerSession
-    ? tryOutTimingSessions.every(session => typeof sessionDurations[session] === "number") && typeof info.data?.break_duration_minutes === "number"
-      ? tryOutTimingSessions.reduce((sum, session) => sum + sessionDurations[session]!, 0) + info.data.break_duration_minutes * (tryOutTimingSessions.length - 1)
-      : null
+    ? Object.values(sessionDurations).reduce((sum, minutes) => sum + minutes, 0) + (info.data?.break_duration_minutes ?? 0) * Math.max(0, prestartSessions.length - 1)
     : info.data?.duration_minutes;
 
   useEffect(() => {
@@ -225,9 +226,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
   const question = questions[Math.min(index, Math.max(questions.length - 1, 0))];
 
-  const sessionIndex = assessmentSessions.findIndex(session => session === question?.session);
-
-  const sessionLabel = assessmentSessionLabels[sessionIndex];
+  const sessionLabel = labelFor(question?.session);
 
   const sessionQuestions = tryoutExperience && !combinedSession ? questions.filter(item => item.session === question?.session) : questions;
 
@@ -410,10 +409,10 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
     if (tryoutExperience) {
 
       if (!perSession) {
-        if (miniContext && flow.busy) return;
+        if (miniExperience && flow.busy) return;
         if (expiredSubmission.current === expiryKey) return;
         expiredSubmission.current = expiryKey ?? null;
-        void (miniContext ? flow.submit() : flow.expire());
+        void (miniExperience ? flow.submit() : flow.expire());
         return;
       }
       if (flow.submitting || flow.busy || expiredSubmission.current === expiryKey || (expiryRetry.current.key === String(expiryKey) && performance.now() < expiryRetry.current.after)) return;
@@ -444,7 +443,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
     } else if (!flow.error) void flow.submit();
 
-  }, [remaining, phaseRemaining, now, flow, attempt?.status, attempt?.id, scope, domain, tryoutExperience, perSession, lockedReview, expiryKey]);
+  }, [remaining, phaseRemaining, now, flow, attempt?.status, attempt?.id, scope, domain, tryoutExperience, miniExperience, perSession, lockedReview, expiryKey]);
 
   const countdown = tryoutExperience && !onBreak && remaining !== null ? `${String(Math.floor(remaining / 3600)).padStart(2, "0")}:${String(Math.floor(remaining / 60) % 60).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}` : null;
   const tryOutTimer = countdown !== null ? <div className="checkpoint-timer" role="timer"><span>TIMER</span><FiClock aria-hidden="true" /><strong>{countdown}</strong><small>{sessionLocked ? "Sisa waktu sesi" : "Sisa waktu ujian"}</small></div> : null;
@@ -455,7 +454,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
   if (miniContext && (!attempt || (attempt.status === "in_progress" && !miniEntered))) return <section className="tryout-prestart">{examDialog}<div className="tryout-prestart-layout"><div className="tryout-prestart-main"><section className="tryout-prestart-info"><p className="dash-kicker">EVALUASI CHAPTER {miniContext.chapter}</p><h1>{title}</h1><p>{miniContext.level} · Chapter {miniContext.chapter} · {miniContext.chapterTitle}</p><div className="tryout-info-tiles"><div><FiList aria-hidden="true" /><strong>{attempt?.questions.length ?? miniContext.questionCount} Soal</strong><span>Jumlah soal</span></div><div><FiClock aria-hidden="true" /><strong>{attempt?.duration_minutes ?? miniContext.durationMinutes ?? "—"} Menit</strong><span>Satu timer untuk seluruh chapter</span></div><div><FiBarChart2 aria-hidden="true" /><strong>{attempt?.passing_score ?? miniContext.passingScore ?? "—"} / 100</strong><span>Batas lulus</span></div><div><FiCheckSquare aria-hidden="true" /><strong>100</strong><span>Skor Maksimal</span></div></div></section><section className="assessment-warning"><h2><FiAlertTriangle aria-hidden="true" />Instruksi & Ketentuan Ujian</h2>{attempt?.status === "in_progress" && <p role="status">Kamu memiliki pengerjaan yang belum selesai. Pilih Lanjutkan Mini Checkpoint untuk meneruskan jawaban dan soal dari pengerjaan sebelumnya. Perubahan soal terbaru berlaku saat memulai pengerjaan baru.</p>}<p>Waktu berjalan sejak Mini Checkpoint dimulai dan tetap berjalan saat kamu berpindah halaman. Seluruh soal menggunakan satu timer. Audio hanya dapat diputar satu kali saat pengerjaan.</p><p>Periksa jawaban sebelum mengumpulkan. Setelah dikumpulkan, jawaban tidak dapat diubah. Pembahasan tersedia pada hasil.</p></section>{flow.error && <p role="alert">{flow.error}</p>}<div className="tryout-check-actions"><Link className="button button-secondary" href={miniContext.href}>Kembali ke Aktivitas Chapter</Link><button className="button button-primary" type="button" disabled={flow.busy || (!attempt && (!miniContext.ready || Boolean(flow.error)))} onClick={() => attempt ? setMiniEntered(true) : requestStart()}>{attempt ? "Lanjutkan Mini Checkpoint" : !miniContext.ready ? "Sedang Disiapkan" : flow.busy ? "Memproses…" : "Mulai Mini Checkpoint"}</button></div></div></div></section>;
 
-  if (!attempt && tryoutExperience) return <section className="tryout-prestart">{examDialog}<div className="tryout-prestart-layout"><div className="tryout-prestart-main"><section className="tryout-prestart-info"><p className="dash-kicker">INFORMASI SIMULASI</p><h1>{title}</h1><div className="tryout-info-tiles"><div><FiClock aria-hidden="true" /><strong>{totalMinutes == null ? "—" : `${totalMinutes} Menit`}</strong><span>{prestartPerSession ? "Total perkiraan waktu" : "Total Waktu"}</span></div><div><FiList aria-hidden="true" /><strong>{info.data ? prestartSessions.length : "—"}</strong><span>Pembagian</span></div><div><FiBarChart2 aria-hidden="true" /><strong>{info.data?.max_score ?? "—"}</strong><span>Skor Maksimal</span></div><div><FiCheckSquare aria-hidden="true" /><strong>Review Mode</strong><span>Tersedia: —</span></div></div></section><section className="assessment-warning"><h2><FiAlertTriangle aria-hidden="true" />Instruksi & Ketentuan Ujian</h2><p>{prestartPerSession ? `Tiga sesi waktu: Kosakata & Kanji, Tata Bahasa & Reading, dan Audio. Tata Bahasa dan Reading menggunakan waktu yang sama dalam Sesi 2. Kamu dapat berpindah di antara keduanya selama sesi aktif. Empat bagian penilaian tetap terpisah. Total waktu mencakup ${tryOutTimingSessions.length - 1} jeda${info.data?.break_duration_minutes == null ? "" : `, masing-masing ${info.data.break_duration_minutes} menit`}. Sesi berikutnya dimulai otomatis saat waktu istirahat habis. Kamu juga dapat memulai lebih awal dengan menekan Mulai Sesi Berikutnya. Sesi yang selesai tidak dapat dibuka kembali selama ujian.` : info.data?.duration_minutes != null ? `Pengerjaan dibatasi ${info.data.duration_minutes} menit sesuai durasi yang ditampilkan. Waktu berjalan sejak ${examName} dimulai.` : "Ikuti informasi waktu yang ditampilkan saat pengerjaan."}</p><p>Pastikan koneksi internet stabil. Periksa jawaban sebelum menyelesaikan kuis. Setelah submit final, jawaban tidak dapat diubah; gunakan Review Jawaban pada hasil untuk memeriksa jawaban.</p></section></div><section className="tryout-sections"><h2>Materi Sesi</h2>{prestartSessions.map(([code, label], index) => { const Icon = code === "audio" ? FiHeadphones : code === "reading" ? FiBookOpen : code === "grammar" ? FiFileText : FiList; return <div key={code}><Icon aria-hidden="true" /><strong>{prestartPerSession && `Sesi ${index + 1} — `}<PlacementRichText value={label} /></strong>{prestartPerSession && <span className="tryout-session-duration">{sessionDurations[code as keyof typeof sessionDurations] == null ? "Durasi belum tersedia" : `${sessionDurations[code as keyof typeof sessionDurations]} menit`}</span>}</div>; })}</section><div className="tryout-prestart-action"><p className="exam-start-notice">Dengan menekan Mulai, kamu menyatakan telah membaca dan memahami instruksi serta ketentuan ujian di atas.</p>{startActions?.(flow.busy)}{flow.error && <p role="alert">{flow.error}</p>}<button className="button button-primary" type="button" disabled={flow.busy} onClick={requestStart}>Mulai {examName}</button>{onBack && <button className="button button-secondary" type="button" disabled={flow.busy} onClick={onBack}>Kembali</button>}</div>{info.error && <p className="tryout-prestart-error" role="alert">{info.error}</p>}</div></section>;
+  if (!attempt && tryoutExperience) return <section className="tryout-prestart">{examDialog}<div className="tryout-prestart-layout"><div className="tryout-prestart-main"><section className="tryout-prestart-info"><p className="dash-kicker">INFORMASI SIMULASI</p><h1>{title}</h1><div className="tryout-info-tiles"><div><FiClock aria-hidden="true" /><strong>{totalMinutes == null ? "—" : `${totalMinutes} Menit`}</strong><span>{prestartPerSession ? "Total perkiraan waktu" : "Total Waktu"}</span></div><div><FiList aria-hidden="true" /><strong>{info.data ? prestartSessions.length : "—"}</strong><span>Pembagian</span></div><div><FiBarChart2 aria-hidden="true" /><strong>{info.data?.max_score ?? "—"}</strong><span>Skor Maksimal</span></div><div><FiCheckSquare aria-hidden="true" /><strong>Review Mode</strong><span>Tersedia: —</span></div></div></section><section className="assessment-warning"><h2><FiAlertTriangle aria-hidden="true" />Instruksi & Ketentuan Ujian</h2><p>{prestartFlexible ? `Try Out terdiri dari ${prestartSessions.length} sesi. Waktu mengikuti durasi sesi aktif. ${prestartSessions.length > 1 ? `Istirahat ${info.data?.break_duration_minutes} menit sebelum Sesi 2. Sesi berikutnya dimulai otomatis saat istirahat habis atau dapat dimulai lebih awal.` : ""} Sesi yang selesai tidak dapat dibuka kembali selama ujian.` : prestartPerSession ? `Tiga sesi waktu: Kosakata & Kanji, Tata Bahasa & Reading, dan Audio. Tata Bahasa dan Reading menggunakan waktu yang sama dalam Sesi 2. Kamu dapat berpindah di antara keduanya selama sesi aktif. Empat bagian penilaian tetap terpisah. Total waktu mencakup ${prestartSessions.length - 1} jeda${info.data?.break_duration_minutes == null ? "" : `, masing-masing ${info.data.break_duration_minutes} menit`}. Sesi berikutnya dimulai otomatis saat waktu istirahat habis. Kamu juga dapat memulai lebih awal dengan menekan Mulai Sesi Berikutnya. Sesi yang selesai tidak dapat dibuka kembali selama ujian.` : info.data?.duration_minutes != null ? `Pengerjaan dibatasi ${info.data.duration_minutes} menit sesuai durasi yang ditampilkan. Waktu berjalan sejak ${examName} dimulai.` : "Ikuti informasi waktu yang ditampilkan saat pengerjaan."}</p><p>Pastikan koneksi internet stabil. Periksa jawaban sebelum menyelesaikan kuis. Setelah submit final, jawaban tidak dapat diubah; gunakan Review Jawaban pada hasil untuk memeriksa jawaban.</p></section></div><section className="tryout-sections"><h2>Materi Sesi</h2>{prestartSessions.map(([code, label], index) => { const Icon = code === "audio" ? FiHeadphones : code === "reading" ? FiBookOpen : code === "grammar" ? FiFileText : FiList; return <div key={code}><Icon aria-hidden="true" /><strong>{prestartPerSession && !prestartFlexible && `Sesi ${index + 1} — `}<PlacementRichText value={label} /></strong>{prestartPerSession && <span className="tryout-session-duration">{sessionDurations[code as keyof typeof sessionDurations] == null ? "Durasi belum tersedia" : `${sessionDurations[code as keyof typeof sessionDurations]} menit`}{prestartFlexible && info.data?.session_passing_scores?.[code] != null && ` · Batas lulus: ${info.data.session_passing_scores[code]} poin`}</span>}</div>; })}{prestartFlexible && info.data?.total_passing_score != null && <p>Batas lulus total: {info.data.total_passing_score} poin</p>}</section><div className="tryout-prestart-action"><p className="exam-start-notice">Dengan menekan Mulai, kamu menyatakan telah membaca dan memahami instruksi serta ketentuan ujian di atas.</p>{startActions?.(flow.busy)}{flow.error && <p role="alert">{flow.error}</p>}<button className="button button-primary" type="button" disabled={flow.busy} onClick={requestStart}>Mulai {examName}</button>{onBack && <button className="button button-secondary" type="button" disabled={flow.busy} onClick={onBack}>Kembali</button>}</div>{info.error && <p className="tryout-prestart-error" role="alert">{info.error}</p>}</div></section>;
 
   if (!attempt) return <section className={className}><header className="learning-question-head"><h1>{title}</h1></header>{flow.error && <p role="alert">{flow.error}</p>}<button className="button button-primary" type="button" disabled={flow.busy || domain === "placement"} onClick={() => void flow.start(startBody)}>Mulai</button></section>;
 
@@ -485,7 +484,8 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
         <div className="tryout-result-details">
 
-          <h2>{tryoutExperience ? "Rincian Nilai per Bagian" : "RINCIAN SKOR"}</h2>
+          <h2>{flexible ? "Rincian Nilai per Sesi" : tryoutExperience ? "Rincian Nilai per Bagian" : "RINCIAN SKOR"}</h2>
+          {flexible && <p>Skor total: <strong>{result.earned} / {result.max} poin</strong>{result.total_passing_score != null && ` · Batas lulus: ${result.total_passing_score} poin`}</p>}
 
           <div className="tryout-result-sessions">{result.sessions?.map(section => (
 
@@ -495,6 +495,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
               <div><span>Jawaban benar</span><strong>{section.correct} / {section.correct + section.wrong + section.unanswered} soal</strong></div>
 
+              {flexible && <div><span>Skor sesi</span><strong>{section.earned} / {section.max} poin</strong></div>}
               {tryoutExperience && <small>Batas lulus: {section.passing_score} {section.passing_score_basis === "points" ? "poin" : "jawaban benar"}</small>}
 
               {tryoutExperience && <span className="tryout-result-pass" data-passed={section.pass}>{section.pass ? "Lulus" : "Belum lulus"}</span>}
@@ -513,7 +514,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
         <section className="tryout-result-reference"><h2>Ringkasan Jawaban</h2><dl><div><dt>{tryoutExperience ? "Benar" : "Jawaban Benar"}</dt><dd>{result.correct}</dd></div><div><dt>{tryoutExperience ? "Salah" : "Jawaban Salah"}</dt><dd>{result.wrong}</dd></div><div><dt>{tryoutExperience ? "Kosong" : "Tidak Dijawab"}</dt><dd>{result.unanswered}</dd></div></dl></section>
 
-        {!miniContext && <section className="tryout-result-recommendation"><h2>Rekomendasi Belajar</h2>{tryoutStudyRecommendations(result.sessions).length ? <><p className="study-recommendation-intro">{tryoutExperience ? "Fokus pada materi yang perlu ditingkatkan. Pilih salah satu untuk melihat saran belajar." : "Mulai dari materi dengan nilai terendah. Gunakan Review Jawaban untuk melihat bagian yang perlu diulang."}</p><ol className="study-recommendation-list">{tryoutStudyRecommendations(result.sessions).map((item, index) => <li key={item.code}><span className="study-recommendation-number" aria-hidden="true">{index + 1}</span><div><header><h3>{assessmentSessionLabels[assessmentSessions.findIndex(code => code === item.code)] ?? item.label}</h3><span className="study-recommendation-score" aria-label={`Nilai sesi ${item.percentage} persen`}>{item.percentage}%</span></header><p>{item.description}</p>{resultContext && <Link className="study-recommendation-link" href={`/journey/${encodeURIComponent(resultContext.level.toLowerCase())}`}>Pelajari {item.code === "reading" ? "Reading" : item.code === "audio" ? "Audio" : assessmentSessionLabels[assessmentSessions.findIndex(code => code === item.code)] ?? item.label}<FiArrowRight aria-hidden="true" /></Link>}</div></li>)}</ol></> : <p>Rincian nilai sesi belum tersedia untuk menentukan rekomendasi belajar.</p>}</section>}
+        {!miniContext && !flexible && <section className="tryout-result-recommendation"><h2>Rekomendasi Belajar</h2>{tryoutStudyRecommendations(result.sessions).length ? <><p className="study-recommendation-intro">{tryoutExperience ? "Fokus pada materi yang perlu ditingkatkan. Pilih salah satu untuk melihat saran belajar." : "Mulai dari materi dengan nilai terendah. Gunakan Review Jawaban untuk melihat bagian yang perlu diulang."}</p><ol className="study-recommendation-list">{tryoutStudyRecommendations(result.sessions).map((item, index) => <li key={item.code}><span className="study-recommendation-number" aria-hidden="true">{index + 1}</span><div><header><h3>{assessmentSessionLabels[assessmentSessions.findIndex(code => code === item.code)] ?? item.label}</h3><span className="study-recommendation-score" aria-label={`Nilai sesi ${item.percentage} persen`}>{item.percentage}%</span></header><p>{item.description}</p>{resultContext && <Link className="study-recommendation-link" href={`/journey/${encodeURIComponent(resultContext.level.toLowerCase())}`}>Pelajari {item.code === "reading" ? "Reading" : item.code === "audio" ? "Audio" : assessmentSessionLabels[assessmentSessions.findIndex(code => code === item.code)] ?? item.label}<FiArrowRight aria-hidden="true" /></Link>}</div></li>)}</ol></> : <p>Rincian nilai sesi belum tersedia untuk menentukan rekomendasi belajar.</p>}</section>}
 
       </div>
 
@@ -604,16 +605,15 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
       <div className="tryout-check-sessions">{(miniContext ? [...new Set(questions.map(item => item.session))] : activeSessions).map(session => {
 
-        const section = assessmentSessions.findIndex(category => category === session);
         const items = questions.map((item, position) => ({ item, position })).filter(({ item }) => item.session === session);
 
         return <section className="tryout-check-card" key={String(session)} aria-labelledby={`tryout-check-${session}`}>
 
-          <h2 id={`tryout-check-${session}`}>{miniContext && session === "grammar" ? "Pola Kalimat" : assessmentSessionLabels[section] ?? "Soal Chapter"}</h2>
+          <h2 id={`tryout-check-${session}`}>{miniContext && session === "grammar" ? "Pola Kalimat" : labelFor(session) ?? "Soal Chapter"}</h2>
 
           <p>{items.filter(({ item }) => Boolean(flow.answers[item.id])).length}/{items.length} dijawab</p>
 
-          <nav aria-label={`Pemeriksaan ${miniContext && session === "grammar" ? "Pola Kalimat" : assessmentSessionLabels[section] ?? "Soal Chapter"}`}><div className="tryout-check-numbers">{items.map(({ item, position }) => {
+          <nav aria-label={`Pemeriksaan ${miniContext && session === "grammar" ? "Pola Kalimat" : labelFor(session) ?? "Soal Chapter"}`}><div className="tryout-check-numbers">{items.map(({ item, position }) => {
 
             const checked = Boolean(flow.answers[item.id]);
 
@@ -719,11 +719,10 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
         <dialog ref={mobileNavigator} id="tryout-mobile-navigator" className="tryout-mobile-sheet" aria-labelledby="tryout-mobile-navigator-title" aria-describedby="tryout-mobile-navigator-description" onClick={event => { if (event.target === event.currentTarget) { const box = event.currentTarget.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) event.currentTarget.close(); } }}>
           <header><div><h2 id="tryout-mobile-navigator-title">Navigator Soal</h2><p id="tryout-mobile-navigator-description">{miniContext ? activeMini ? "Pilih nomor soal" : "Pilih kategori atau nomor soal" : sessionLocked ? "Pilih nomor soal pada sesi aktif" : "Pilih sesi atau nomor soal"}</p></div><button type="button" className="button button-secondary" aria-label="Tutup Navigator" autoFocus onClick={() => mobileNavigator.current?.close()}><FiX aria-hidden="true" /></button></header>
           <div className="tryout-mobile-sheet-content">
-            {miniContext ? miniNavigator(true) : <>{sessionLocked ? <section className="tryout-active-session" aria-label="Sesi aktif"><span>Sesi {(attempt.current_session ?? 0) + 1} dari {timingGroups.length}</span><strong>{activeGroup?.label}</strong>{combinedSession && <div className="tryout-mobile-sessions" role="group" aria-label="Pilihan bagian sesi aktif">{activeSessions.map(category => <button type="button" key={category} aria-pressed={(mobileSession ?? question?.session) === category} onClick={() => setMobileSession(category)}>{assessmentSessionLabels[assessmentSessions.indexOf(category)]}</button>)}</div>}</section> : <div className="tryout-mobile-sessions" role="group" aria-label="Pilihan sesi">
+            {miniContext ? miniNavigator(true) : <>{sessionLocked ? <section className="tryout-active-session" aria-label="Sesi aktif"><span>Sesi {(attempt.current_session ?? 0) + 1} dari {timingGroups.length}</span><strong>{activeGroup?.label}</strong>{combinedSession && <div className="tryout-mobile-sessions" role="group" aria-label="Pilihan bagian sesi aktif">{activeSessions.map(category => <button type="button" key={category} aria-pressed={(mobileSession ?? question?.session) === category} onClick={() => setMobileSession(category)}>{labelFor(category)}</button>)}</div>}</section> : <div className="tryout-mobile-sessions" role="group" aria-label="Pilihan sesi">
               {activeSessions.map(session => {
-                const position = assessmentSessions.indexOf(session);
                 const items = questions.filter(item => item.session === session);
-                return <button type="button" key={session} aria-pressed={(mobileSession ?? question?.session) === session} disabled={!items.length} onClick={() => setMobileSession(session)}><span>{assessmentSessionLabels[position]}</span><small>{items.filter(item => flow.answers[item.id]).length}/{items.length} dijawab</small></button>;
+                return <button type="button" key={session} aria-pressed={(mobileSession ?? question?.session) === session} disabled={!items.length} onClick={() => setMobileSession(session)}><span>{labelFor(session)}</span><small>{items.filter(item => flow.answers[item.id]).length}/{items.length} dijawab</small></button>;
               })}
             </div>}
             <nav className="tryout-mobile-numbers" aria-label="Nomor soal sesi">
@@ -731,7 +730,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
             </nav>
             <p className="tryout-mobile-legend"><span>Aktif</span><span>Terjawab</span><span>Belum dijawab</span></p></>}
           </div>
-          {!miniContext && <footer><p>{answeredCount} / {questions.length} dijawab</p><button type="button" className="button button-primary tryout-check-answer" disabled={flow.submitting} onClick={() => { mobileNavigator.current?.close(); navigateTryOut(index, true); }}>Periksa Jawaban</button></footer>}
+          {!miniContext && <footer><p>{answeredCount} / {questions.length} dijawab</p><button type="button" className="button button-primary tryout-check-answer" disabled={flow.submitting} onClick={() => { mobileNavigator.current?.close(); navigateTryOut(index, true); }}>Periksa Jawaban</button>{onBack && <button type="button" className="button button-secondary" disabled={flow.busy} onClick={() => { mobileNavigator.current?.close(); setExamAction("exit"); actionDialog.current?.showModal(); }}>Keluar Sesi</button>}</footer>}
         </dialog>
       </>}
 
@@ -801,11 +800,12 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
               {!isReading && !examReading && question.reading_passage && <p><PlacementRichText value={question.reading_passage} /></p>}
 
+              {question.audio_source === "live" && <aside><strong>Audio langsung dari Sensei</strong><p>Dengarkan instruksi yang dibacakan oleh Sensei.</p></aside>}
               {(question.audio_url_resolved_url === undefined ? question.audio_url : question.audio_url_resolved_url) ? (
 
                 attempt.status === "completed" ? <audio controls src={(question.audio_url_resolved_url === undefined ? question.audio_url : question.audio_url_resolved_url) || undefined} aria-label={question.title ?? "Audio"} /> : <QuestionAudioPlayer key={`${attempt.id}:${question.id}`} endpoint={`/api/assessment-audio/${domain}/${attempt.id}/${question.id}`} src={(question.audio_url_resolved_url === undefined ? question.audio_url : question.audio_url_resolved_url)!} disabled={remaining === 0 || lockedReview} />
 
-              ) : question.audio_url ? <p role="status">Audio belum tersedia.</p> : null}
+              ) : question.audio_url && !flexible ? <p role="status">Audio belum tersedia.</p> : null}
 
               <AssessmentContent content={tryoutImages ? question : {}}>
               {!isReading && question.instruction && <p className={miniContext ? "mini-question-instruction" : undefined}><PlacementRichText value={question.instruction} /></p>}
@@ -835,7 +835,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
                 <legend className="sr-only">Pilihan jawaban</legend>
 
-                {Object.entries(question.options).map(([option, label]) => (
+                {Object.entries(question.options).sort(([a], [b]) => a.localeCompare(b)).map(([option, label]) => (
 
                   <label key={option} className={answerReview ? !reviewAnswerAvailable ? "" : option === question.correct_option ? "review-correct" : flow.answers[question.id] === option ? "review-wrong" : "" : flow.answers[question.id] === option ? "selected" : ""}>
 
@@ -988,7 +988,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
 
           </nav>
 
-          {tryoutExperience ? <>{sessionLocked ? <section className="tryout-active-session" aria-label="Sesi aktif"><span>Sesi {(attempt.current_session ?? 0) + 1} dari {timingGroups.length}</span><strong>{activeGroup?.label}</strong><small>Sesi dikerjakan berurutan. Lanjutkan setelah sesi ini selesai.</small>{combinedSession && <div className="tryout-session-list" role="group" aria-label="Pilihan bagian sesi aktif">{activeSessions.map(category => <button type="button" key={category} aria-pressed={question?.session === category} disabled={!questions.some(item => item.session === category)} onClick={() => setIndex(questions.findIndex(item => item.session === category))}>{assessmentSessionLabels[assessmentSessions.indexOf(category)]}</button>)}</div>}</section> : <><h2>{miniContext ? "PILIH BAGIAN" : "PILIH SESI"}</h2><div className="tryout-session-list">{activeSessions.map(session => <button type="button" key={session} aria-pressed={question?.session === session} disabled={!questions.some(item => item.session === session)} onClick={() => setIndex(questions.findIndex(item => item.session === session))}>{assessmentSessionLabels[assessmentSessions.indexOf(session)]}</button>)}</div></>}{!reviewing && attempt.status !== "completed" && <div className="tryout-sidebar-actions">{questions.length > 0 && <button type="button" className="button button-primary tryout-check-answer" disabled={flow.submitting} onClick={() => navigateTryOut(index, true)}>Periksa Jawaban</button>}{onBack && <button type="button" className="button button-secondary" disabled={flow.busy} onClick={() => { if (!tryoutExperience) { onBack(); return; } setExamAction("exit"); actionDialog.current?.showModal(); }}>Keluar Sesi</button>}</div>}</> : <span role="status">{saveStatus}</span>}
+          {tryoutExperience ? <>{sessionLocked ? <section className="tryout-active-session" aria-label="Sesi aktif"><span>Sesi {(attempt.current_session ?? 0) + 1} dari {timingGroups.length}</span><strong>{activeGroup?.label}</strong><small>Sesi dikerjakan berurutan. Lanjutkan setelah sesi ini selesai.</small>{combinedSession && <div className="tryout-session-list" role="group" aria-label="Pilihan bagian sesi aktif">{activeSessions.map(category => <button type="button" key={category} aria-pressed={question?.session === category} disabled={!questions.some(item => item.session === category)} onClick={() => setIndex(questions.findIndex(item => item.session === category))}>{labelFor(category)}</button>)}</div>}</section> : <><h2>{miniContext ? "PILIH BAGIAN" : "PILIH SESI"}</h2><div className="tryout-session-list">{activeSessions.map(session => <button type="button" key={session} aria-pressed={question?.session === session} disabled={!questions.some(item => item.session === session)} onClick={() => setIndex(questions.findIndex(item => item.session === session))}>{labelFor(session)}</button>)}</div></>}{!reviewing && attempt.status !== "completed" && <div className="tryout-sidebar-actions">{questions.length > 0 && <button type="button" className="button button-primary tryout-check-answer" disabled={flow.submitting} onClick={() => navigateTryOut(index, true)}>Periksa Jawaban</button>}{onBack && <button type="button" className="button button-secondary" disabled={flow.busy} onClick={() => { if (!tryoutExperience) { onBack(); return; } setExamAction("exit"); actionDialog.current?.showModal(); }}>Keluar Sesi</button>}</div>}</> : <span role="status">{saveStatus}</span>}
 
           </>}
         </aside>

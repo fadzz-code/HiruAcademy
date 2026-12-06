@@ -28,6 +28,28 @@ class TryOutService
     public const TIMING_SESSIONS = ['vocabulary_kanji' => 'Kosakata & Kanji', 'grammar_reading' => 'Tata Bahasa & Reading (Dokkai)', 'audio' => 'Audio (Choukai)'];
     public const TIMING_CATEGORIES = ['vocabulary_kanji' => ['vocabulary_kanji'], 'grammar_reading' => ['grammar', 'reading'], 'audio' => ['audio']];
 
+    public const FLEXIBLE_SESSIONS = ['session_1' => 'Sesi 1', 'session_2' => 'Sesi 2'];
+
+    public static function sessions(Model $assessment): array
+    {
+        return $assessment->session_format === 'flexible'
+            ? array_slice(self::FLEXIBLE_SESSIONS, 0, $assessment->session_count, true)
+            : self::SESSIONS;
+    }
+
+    public const JLPT_CODES = ['n5', 'n4', 'n3', 'n2', 'n1'];
+
+    public static function format(Program $program): string
+    {
+        return $program->family === 'jlpt' && in_array($program->code, self::JLPT_CODES, true) ? 'jlpt' : 'flexible';
+    }
+
+    private function packageOrderGroup(?int $collection, Program $program): Builder
+    {
+        return TryOut::where('collection_id', $collection)
+            ->forCatalog(self::format($program) === 'jlpt' ? 'jlpt' : (string) $program->id);
+    }
+
     public static function normalizeTiming(array $durations): array
     {
         $keys = array_keys($durations);
@@ -63,8 +85,8 @@ class TryOutService
     public function program(int $id): Program
     {
         $program = Program::findOrFail($id);
-        if ($program->status !== 'active' || $program->family !== 'jlpt' || ! in_array($program->code, ['n5', 'n4', 'n3', 'n2', 'n1'], true)) {
-            throw ValidationException::withMessages(['program_id' => 'Active JLPT N5–N1 program required.']);
+        if ($program->status !== 'active' || ($this->assessmentModel !== TryOut::class && self::format($program) !== 'jlpt')) {
+            throw ValidationException::withMessages(['program_id' => 'Pilih program aktif yang sesuai.']);
         }
 
         return $program;
@@ -87,22 +109,50 @@ class TryOutService
                 'total_passing_score' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:2147483647'],
                 'max_score' => ['sometimes', 'required', 'integer', 'min:1', 'max:2147483647'],
                 'sort_order' => ['sometimes', 'required', 'integer', 'min:1', 'max:2147483647'],
-                'session_passing_scores' => ['sometimes', 'nullable', 'array:'.implode(',', array_keys(self::SESSIONS)), 'size:4'],
+                'session_passing_scores' => ['sometimes', 'nullable', 'array:'.implode(',', array_keys(self::SESSIONS + self::FLEXIBLE_SESSIONS))],
                 'session_passing_scores.*' => ['required', 'integer', 'min:0', 'max:2147483647'],
                 'duration_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:2147483647', function ($attribute, $value, $fail) {
                     if (is_bool($value)) {
                         $fail('Duration must be a positive integer.');
                     }
                 }],
-            ] + ($collections ? $this->timingRules(false) + ['collection_id' => ['sometimes', 'nullable', 'integer', 'exists:try_out_collections,id']] : []));
+            ] + ($collections ? $this->timingRules(false) + ['session_count' => ['sometimes', 'integer', 'min:1', 'max:3'], 'collection_id' => ['sometimes', 'nullable', 'integer', 'exists:try_out_collections,id']] : []));
             $previousCollection = $collections ? $model->collection_id : null;
+            $previousProgram = $collections && $model->exists ? $model->program : null;
             $created = ! $model->exists;
             $resequence = array_key_exists('sort_order', $data) || $created;
             $targetOrder = isset($data['sort_order']) ? (int) $data['sort_order'] : ($collections ? PHP_INT_MAX : (int) ($model->sort_order ?? 1));
-            if (isset($data['session_duration_minutes'])) {
-                $data['session_duration_minutes'] = self::normalizeTiming($data['session_duration_minutes']);
+            $program = $this->program($data['program_id'] ?? $model->program_id);
+            if ($collections) {
+                $data['session_format'] = self::format($program);
+                $flexible = $data['session_format'] === 'flexible';
+                $data['session_count'] = $flexible ? ($data['session_count'] ?? ($model->session_format === 'flexible' ? $model->session_count : 1)) : 3;
+                if ($flexible && ! in_array((int) $data['session_count'], [1, 2], true)) {
+                    throw ValidationException::withMessages(['session_count' => 'Pilih satu atau dua sesi.']);
+                }
+                $sessions = $flexible ? array_slice(self::FLEXIBLE_SESSIONS, 0, (int) $data['session_count'], true) : self::SESSIONS;
+                if ($model->exists && $model->questions()->whereNotIn('session', array_keys($sessions))->exists()) {
+                    throw ValidationException::withMessages(['session_count' => 'Pindahkan atau hapus soal pada sesi yang tidak digunakan terlebih dahulu.']);
+                }
+                if (isset($data['session_duration_minutes'])) {
+                    $data['session_duration_minutes'] = $flexible
+                        ? array_map('intval', $data['session_duration_minutes'])
+                        : self::normalizeTiming($data['session_duration_minutes']);
+                }
+                if ($flexible && (int) $data['session_count'] === 1) {
+                    $data['break_duration_minutes'] = 0;
+                }
             }
             $model->fill($data);
+            $sessions = self::sessions($model);
+            $scores = $model->session_passing_scores;
+            if (($scores !== null && (count($scores) !== count($sessions) || array_diff_key($sessions, $scores)))
+                || ($model->session_format === 'flexible' && $scores === null)) {
+                throw ValidationException::withMessages(['session_passing_scores' => 'Isi nilai minimum untuk setiap sesi aktif.']);
+            }
+            if ($collections) {
+                $this->validateTiming($model);
+            }
             $model->max_score ??= 180;
             $model->sort_order = max(1, (int) ($model->sort_order ?? 1));
             if ($model->total_passing_score !== null && $model->total_passing_score > $model->max_score) {
@@ -111,15 +161,15 @@ class TryOutService
             if ($model->exists && $model->isDirty('program_id') && DB::table($this->attemptTable)->where($this->parentKey, $model->id)->exists()) {
                 throw ValidationException::withMessages(['program_id' => 'Program cannot change after an attempt exists.']);
             }
-            $this->program($model->program_id);
             $model->save();
             if ($collections) {
-                $moved = ! $created && $previousCollection !== $model->collection_id;
+                $moved = $previousProgram && ($previousCollection !== $model->collection_id
+                    || ($previousProgram->id !== $program->id && (self::format($previousProgram) !== 'jlpt' || self::format($program) !== 'jlpt')));
                 if ($moved) {
-                    $this->orderCatalog(TryOut::where('collection_id', $previousCollection));
+                    $this->orderCatalog($this->packageOrderGroup($previousCollection, $previousProgram));
                 }
                 if ($resequence || $moved) {
-                    $this->orderCatalog(TryOut::where('collection_id', $model->collection_id), $model->id, $targetOrder);
+                    $this->orderCatalog($this->packageOrderGroup($model->collection_id, $program), $model->id, $targetOrder);
                 }
             } elseif ($resequence) {
                 $this->resequenceOrders($model, $targetOrder);
@@ -234,17 +284,19 @@ class TryOutService
             ->map(fn ($passage) => app(MediaService::class)->payload($passage->toArray()))->all();
     }
 
-    private function questionRules(): array
+    private function questionRules(?Model $parent): array
     {
+        $flexible = $parent?->session_format === 'flexible';
+        $keys = range('A', $flexible ? 'Z' : 'D');
         $rules = [
-            'session' => ['required', Rule::in(array_keys(self::SESSIONS))],
+            'session' => ['required', Rule::in(array_keys($parent ? self::sessions($parent) : self::SESSIONS))],
             'question' => ['required', 'string'],
             'instruction' => ['nullable', 'string'],
             'japanese' => ['nullable', 'array:text,reading'],
             'japanese.text' => ['required_with:japanese', 'string'],
             'japanese.reading' => ['nullable', 'string'],
-            'options' => ['required', 'array:A,B,C,D', 'size:4'],
-            'correct_option' => ['required', Rule::in(['A', 'B', 'C', 'D'])],
+            'options' => ['required', 'array:'.implode(',', $keys), $flexible ? 'min:3' : 'size:4'],
+            'correct_option' => ['required', Rule::in($keys)],
             'explanation' => ['nullable', 'string'],
             'point_value' => $this->supportsTryOutContent()
                 ? ['required', 'numeric', 'min:1', 'max:180', function ($attribute, $value, $fail) {
@@ -260,7 +312,10 @@ class TryOutService
             'sort_order' => ['sometimes', 'required', 'integer', 'min:0', 'max:2147483647'],
             'status' => ['sometimes', 'required', Rule::in(['draft', 'published'])],
         ];
-        foreach (['A', 'B', 'C', 'D'] as $option) {
+        if ($flexible) {
+            $rules['audio_source'] = ['required', Rule::in(['none', 'live', 'file'])];
+        }
+        foreach ($flexible ? ['*'] : $keys as $option) {
             $rules["options.{$option}"] = ['required', 'string', function ($attribute, $value, $fail) {
                 if (! is_string($value) || trim($value) === '') {
                     $fail('Nonempty option required.');
@@ -271,11 +326,20 @@ class TryOutService
         return $rules + $this->imageRules();
     }
 
-    protected function assertQuestion(Model $question): void
+    protected function assertQuestion(Model $question, ?Model $parent = null): void
     {
-        Validator::make($question->only(array_keys($this->questionRules())), $this->questionRules())->validate();
+        $rules = $this->questionRules($parent);
+        Validator::make($question->only(array_keys($rules)), $rules)->validate();
+        $flexible = $parent?->session_format === 'flexible';
+        if ($flexible) {
+            $keys = array_keys($question->options);
+            sort($keys);
+            if ($keys !== array_slice(range('A', 'Z'), 0, count($keys)) || ! array_key_exists($question->correct_option, $question->options)) {
+                throw ValidationException::withMessages(['options' => 'Urutkan pilihan dari A dan pilih kunci jawaban yang tersedia.']);
+            }
+        }
         $this->assertImage($question);
-        $passageSessions = $this->supportsTryOutContent() ? ['grammar', 'reading'] : ['reading'];
+        $passageSessions = $flexible ? array_keys(self::sessions($parent)) : ($this->supportsTryOutContent() ? ['grammar', 'reading'] : ['reading']);
         if ($question->passage_id !== null && (! in_array($question->session, $passageSessions, true) || ! $this->passageModel::whereKey($question->passage_id)->where($this->parentKey, $question->{$this->parentKey})->exists())) {
             throw ValidationException::withMessages(['passage_id' => 'Shared passage must belong to this assessment and an allowed session.']);
         }
@@ -304,7 +368,7 @@ class TryOutService
             $parent = $this->assessmentModel::whereKey($tryOut->id)->lockForUpdate()->firstOrFail();
             $this->validateAssessment($parent);
             $model = $question ? $parent->questions()->whereKey($question->id)->lockForUpdate()->firstOrFail() : new $this->questionModel;
-            $rules = $this->questionRules();
+            $rules = $this->questionRules($parent);
             if ($model->exists) {
                 foreach ($rules as $key => &$rule) {
                     if (! str_contains($key, '.')) {
@@ -329,7 +393,10 @@ class TryOutService
             $model->{$this->parentKey} = $parent->id;
             $model->status ??= 'draft';
             $model->sort_order ??= 0;
-            $this->assertQuestion($model);
+            if ($parent->session_format === 'flexible' && $model->audio_source !== 'file') {
+                $model->audio_url = null;
+            }
+            $this->assertQuestion($model, $parent);
             $model->save();
             if ($parent->status === 'published') {
                 $this->assertPublishable($parent);
@@ -352,7 +419,7 @@ class TryOutService
             }
             foreach ($questions as $question) {
                 $question->status = 'published';
-                $this->assertQuestion($question);
+                $this->assertQuestion($question, $parent);
             }
             $published = $parent->questions()->where('status', 'draft')->update(['status' => 'published']);
             if ($parent->status === 'published') {
@@ -383,44 +450,49 @@ class TryOutService
         }];
 
         return [
-            'session_duration_minutes' => [$presence, 'array', function ($attribute, $value, $fail) {
-                if (! is_array($value)) {
-                    return;
-                }
-                $keys = array_keys($value);
-                sort($keys);
-                $legacy = array_keys(self::SESSIONS);
-                $current = array_keys(self::TIMING_SESSIONS);
-                sort($legacy);
-                sort($current);
-                if ($keys !== $legacy && $keys !== $current) {
-                    $fail('Isi durasi ketiga sesi secara lengkap.');
+            'session_duration_minutes' => [$presence, 'array'],
+            'session_duration_minutes.*' => $positive,
+            'break_duration_minutes' => [$presence, 'required', 'integer', 'min:0', 'max:2147483647', function ($attribute, $value, $fail) {
+                if (is_bool($value)) {
+                    $fail('Timing must be an integer.');
                 }
             }],
-            'session_duration_minutes.*' => $positive,
-            'break_duration_minutes' => array_merge([$presence], $positive),
         ];
+    }
+
+    private function validateTiming(Model $assessment): void
+    {
+        $values = $assessment->only(['session_duration_minutes', 'break_duration_minutes']);
+        Validator::make($values, $this->timingRules(true))->validate();
+        $sessions = $assessment->session_format === 'flexible' ? self::sessions($assessment) : self::TIMING_SESSIONS;
+        $durations = $values['session_duration_minutes'];
+        if (count($durations) !== count($sessions) || array_diff_key($sessions, $durations)) {
+            throw ValidationException::withMessages(['session_duration_minutes' => 'Isi durasi setiap sesi aktif.']);
+        }
+        if (count($sessions) > 1 && $values['break_duration_minutes'] < 1) {
+            throw ValidationException::withMessages(['break_duration_minutes' => 'Isi durasi istirahat dengan bilangan bulat positif.']);
+        }
     }
 
     public function assertPublishable(Model $tryOut): void
     {
         if ($this->supportsTryOutContent()) {
-            Validator::make($tryOut->only(['session_duration_minutes', 'break_duration_minutes']), $this->timingRules(true))->validate();
+            $this->validateTiming($tryOut);
         }
         $this->program($tryOut->program_id);
         $questions = $tryOut->questions()->where('status', 'published')->get();
         foreach ($questions as $question) {
-            $this->assertQuestion($question);
+            $this->assertQuestion($question, $tryOut);
         }
         $sessions = $questions->pluck('session')->unique()->all();
-        $requiredSessions = $this->requiredSessions();
+        $requiredSessions = $tryOut->session_format === 'flexible' ? array_keys(self::sessions($tryOut)) : $this->requiredSessions();
         if (array_diff($requiredSessions, $sessions) !== [] || $questions->sum('point_value') != $tryOut->max_score) {
-            throw ValidationException::withMessages(['status' => count($requiredSessions) === 4
+            throw ValidationException::withMessages(['status' => $tryOut->session_format === 'flexible' ? 'Publikasi membutuhkan soal pada setiap sesi aktif dan jumlah poin sesuai skor maksimal.' : (count($requiredSessions) === 4
                 ? 'Publish requires all four sessions and explicit question points matching max_score.'
-                : 'Publish requires all non-Audio sessions and explicit question points matching max_score.']);
+                : 'Publish requires all non-Audio sessions and explicit question points matching max_score.')]);
         }
         if ($tryOut->session_passing_scores !== null) {
-            foreach (array_keys(self::SESSIONS) as $session) {
+            foreach (array_keys(self::sessions($tryOut)) as $session) {
                 $maximum = $questions->where('session', $session)->sum('point_value');
                 if ($this->supportsTryOutContent()) {
                     $maximum = (int) round($maximum, 0, PHP_ROUND_HALF_UP);
@@ -451,7 +523,7 @@ class TryOutService
                 }
                 $parent->delete();
                 if ($reorder) {
-                    $this->orderCatalog(TryOut::where('collection_id', $parent->collection_id));
+                    $this->orderCatalog($this->packageOrderGroup($parent->collection_id, $parent->program));
                 }
             }
         }, 3);
@@ -493,13 +565,16 @@ class TryOutService
         }, 3);
     }
 
-    public function deleteCollection(TryOutCollection $collection, array $confirmation): void
+    public function deleteCollection(TryOutCollection $collection, array $confirmation, string $program): void
     {
-        DB::transaction(function () use ($collection, $confirmation) {
+        DB::transaction(function () use ($collection, $confirmation, $program) {
             $this->lockCatalogOrder();
             $model = TryOutCollection::whereKey($collection->id)->lockForUpdate()->firstOrFail();
-            $packages = $model->tryOuts()->orderBy('id')->lockForUpdate()->get(['id', 'title']);
+            $packages = $model->tryOuts()->forCatalog($program)->orderBy('id')->lockForUpdate()->get(['id', 'title']);
             $ids = $packages->modelKeys();
+            if ($model->tryOuts()->whereNotIn('id', $ids)->exists()) {
+                throw ValidationException::withMessages(['collection' => 'Koleksi dipakai program lain dan tidak dapat dihapus. Kelola paket program ini secara terpisah.']);
+            }
             $blocked = DB::table($this->attemptTable)->whereIn($this->parentKey, $ids)->distinct()->pluck($this->parentKey)->flip();
             if ($blocked->isNotEmpty()) {
                 $names = $packages->filter(fn (TryOut $package) => $blocked->has($package->id))
@@ -549,7 +624,7 @@ class TryOutService
 
     public function payload(Model $tryOut): array
     {
-        return ['access_type' => $tryOut->access_type ?? 'membership', 'id' => $tryOut->id, 'program_id' => $tryOut->program_id, 'level' => strtoupper($tryOut->program->code), 'title' => $tryOut->title, 'status' => $tryOut->status, 'max_score' => $tryOut->max_score, 'sort_order' => $tryOut->sort_order, 'session_passing_scores' => $tryOut->session_passing_scores, 'section_passing_score' => $tryOut->session_passing_scores === null ? 19 : null, 'section_passing_score_basis' => $tryOut->session_passing_scores === null ? 'correct_answers' : 'points', 'total_passing_score' => $tryOut->total_passing_score, 'duration_minutes' => $tryOut->duration_minutes, 'question_count' => $tryOut->questions_count ?? $tryOut->questions()->count(), 'published_question_count' => $tryOut->published_questions_count ?? $tryOut->questions()->where('status', 'published')->count(), 'sessions' => self::SESSIONS] + ($this->supportsTryOutContent() ? ['collection_id' => $tryOut->collection_id, 'collection' => $tryOut->collection?->only(['id', 'year', 'sort_order']), 'timing_mode' => 'per_session', 'timing_sessions' => self::TIMING_SESSIONS, 'session_duration_minutes' => $tryOut->session_duration_minutes, 'break_duration_minutes' => $tryOut->break_duration_minutes] : []);
+        return ['access_type' => $tryOut->access_type ?? 'membership', 'id' => $tryOut->id, 'program_id' => $tryOut->program_id, 'level' => strtoupper($tryOut->program->code), 'title' => $tryOut->title, 'status' => $tryOut->status, 'max_score' => $tryOut->max_score, 'sort_order' => $tryOut->sort_order, 'session_passing_scores' => $tryOut->session_passing_scores, 'section_passing_score' => $tryOut->session_passing_scores === null ? 19 : null, 'section_passing_score_basis' => $tryOut->session_passing_scores === null ? 'correct_answers' : 'points', 'total_passing_score' => $tryOut->total_passing_score, 'duration_minutes' => $tryOut->duration_minutes, 'question_count' => $tryOut->questions_count ?? $tryOut->questions()->count(), 'published_question_count' => $tryOut->published_questions_count ?? $tryOut->questions()->where('status', 'published')->count(), 'sessions' => self::sessions($tryOut)] + ($this->supportsTryOutContent() ? ['session_format' => $tryOut->session_format, 'session_count' => $tryOut->session_count, 'program_name' => $tryOut->program->name, 'collection_id' => $tryOut->collection_id, 'collection' => $tryOut->collection?->only(['id', 'year', 'sort_order']), 'timing_mode' => 'per_session', 'timing_sessions' => $tryOut->session_format === 'flexible' ? self::sessions($tryOut) : self::TIMING_SESSIONS, 'session_duration_minutes' => $tryOut->session_duration_minutes, 'break_duration_minutes' => $tryOut->break_duration_minutes] : []);
     }
 
     public function studioRevision(Model $tryOut): string
@@ -643,6 +718,6 @@ class TryOutService
 
     public function adminQuestion(Model $question): array
     {
-        return app(MediaService::class)->payload($question->only(array_merge(['id', $this->parentKey, 'passage_id', 'session', 'question', 'options', 'correct_option', 'explanation', 'point_value', 'reading_passage', 'audio_url', 'sort_order', 'status', 'instruction', 'japanese'], $this->imageFields())));
+        return app(MediaService::class)->payload($question->only(array_merge(['id', $this->parentKey, 'passage_id', 'session', 'question', 'options', 'correct_option', 'explanation', 'point_value', 'reading_passage', 'audio_url', 'sort_order', 'status', 'instruction', 'japanese'], $this->assessmentModel === TryOut::class ? ['audio_source'] : [], $this->imageFields())));
     }
 }
