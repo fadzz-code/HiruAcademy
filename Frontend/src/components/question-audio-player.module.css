@@ -17,11 +17,30 @@
   gap: 12px;
 }
 
-.caption {
-  display: grid;
-  gap: 4px;
+.info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff6eb;
+  color: #74451d;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
   text-align: left;
 }
+
+.info svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: #954900;
+}
+
+.info strong { font-weight: 600; }
 
 .title {
   margin: 0;
@@ -29,14 +48,13 @@
   font-weight: 700;
 }
 
-.note,
 .status {
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.5;
 }
 
-.note { color: #52627a; }
+.status:empty { position: absolute; }
 
 .play,
 .retry {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { FiInfo } from "react-icons/fi";
 import { ApiError, apiRequest } from "@/lib/api";
 import styles from "./question-audio-player.module.css";
 
@@ -164,7 +165,7 @@ export function QuestionAudioPlayer({ endpoint, src, disabled = false }: Props) 
       clearTimeout(leaseTimer);
       commitRequested = true;
       setStatus("playing");
-      setMessage("Dengarkan audio dengan saksama.");
+      setMessage("");
       const body = JSON.stringify({ token });
       try {
         // ponytail: cooperative playback confirmation; protected streaming needed for proof of sound.
@@ -281,13 +282,14 @@ export function QuestionAudioPlayer({ endpoint, src, disabled = false }: Props) 
           if (audioRef.current) audioRef.current.volume = next;
         }} />
       </div>
+      <p className={styles.info}>
+        <FiInfo aria-hidden="true" />
+        <span>Dengarkan dengan saksama. <strong>Audio hanya dapat diputar satu kali.</strong></span>
+      </p>
+      <p className={`${styles.status} ${status === "error" ? styles.error : ""}`} role="status" aria-live="polite">
+        {disabled ? "Audio tidak tersedia karena sesi tidak aktif." : message}
+      </p>
       {!disabled && status === "error" && <button type="button" className={styles.retry} onClick={() => actions.current.retry()}>Coba Lagi</button>}
-      <div className={styles.caption}>
-        <p className={`${styles.status} ${status === "error" ? styles.error : ""}`} role="status" aria-live="polite">
-          {disabled ? "Audio tidak tersedia karena sesi tidak aktif." : message || "Dengarkan audio dengan saksama."}
-        </p>
-        <p className={styles.note}>Audio hanya dapat diputar satu kali.</p>
-      </div>
     </section>
   );
 }
