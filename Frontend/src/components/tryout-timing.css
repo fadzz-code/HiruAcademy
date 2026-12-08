@@ -6,7 +6,7 @@
   word-break: normal;
 }
 
-.tryout-readable-content.tryout-placement-style .exam-reading-scroll {
+:is(.tryout-readable-content.tryout-placement-style, .placement-assessment .exam-reading-passage) .exam-reading-scroll {
   background: #ffffff;
   max-height: none;
   overflow: visible;
@@ -16,7 +16,8 @@
 }
 
 /* Scope content only; keep UI typography and intentional rich-text formatting. */
-.tryout-readable-content :is(.placement-rich-content, .exam-reading-scroll, [lang="ja"]) {
+.tryout-readable-content :is(.placement-rich-content, .exam-reading-scroll, [lang="ja"]),
+.placement-assessment .exam-reading-scroll {
   font-family: var(--font-tryout-japanese), "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
   font-weight: 400;
 }

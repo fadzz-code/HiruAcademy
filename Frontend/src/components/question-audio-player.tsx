@@ -260,10 +260,7 @@ export function QuestionAudioPlayer({ endpoint, src, disabled = false }: Props) 
   return (
     <section className={styles.player} aria-label="Audio soal">
       <audio ref={audioRef} hidden controls={false} loop={false} preload="metadata" />
-      <div className={styles.header}>
-        <h3 className={styles.title}>{status === "playing" ? "Audio sedang diputar" : status === "used" ? "Audio telah diputar" : "Audio soal"}</h3>
-        <span className={styles.note}>Audio hanya dapat diputar satu kali</span>
-      </div>
+      <h3 className={styles.title}>{status === "playing" ? "Audio sedang diputar" : status === "used" ? "Audio telah diputar" : "Audio soal"}</h3>
       <div className={styles.controls}>
         <button type="button" className={styles.play} disabled={disabled || status !== "idle"} onClick={() => actions.current.play()}>
           {status === "used" ? <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m3 8 3 3 7-7" /></svg> : <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2v12l10-6z" /></svg>}
@@ -284,10 +281,13 @@ export function QuestionAudioPlayer({ endpoint, src, disabled = false }: Props) 
           if (audioRef.current) audioRef.current.volume = next;
         }} />
       </div>
-      {(disabled || message) && <p className={`${styles.status} ${status === "error" ? styles.error : ""}`} role="status" aria-live="polite">
-        {disabled ? "Audio tidak tersedia karena sesi tidak aktif." : message}
-      </p>}
       {!disabled && status === "error" && <button type="button" className={styles.retry} onClick={() => actions.current.retry()}>Coba Lagi</button>}
+      <div className={styles.caption}>
+        <p className={`${styles.status} ${status === "error" ? styles.error : ""}`} role="status" aria-live="polite">
+          {disabled ? "Audio tidak tersedia karena sesi tidak aktif." : message || "Dengarkan audio dengan saksama."}
+        </p>
+        <p className={styles.note}>Audio hanya dapat diputar satu kali.</p>
+      </div>
     </section>
   );
 }

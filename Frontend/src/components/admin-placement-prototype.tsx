@@ -9,7 +9,7 @@ import { type FormEvent, useState } from "react";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { AdminMediaUpload } from "@/components/admin-media-upload";
 import { AdminDataTable, AdminDialog, AdminEmptyState, AdminFilterToolbar, AdminPageHeader, AdminSection, AdminShell, AdminStatusBadge, AdminTabs } from "@/components/admin-primitives";
-import type { PlacementQuestion, PlacementSettings } from "@/components/admin-placement-preview";
+import { AdminPlacementPreview, type PlacementQuestion, type PlacementSettings } from "@/components/admin-placement-preview";
 import { useLearningRequest } from "@/components/learning-hooks";
 import { loadAdminPlacement, loadAdminPlacementLeads, saveAdminPlacement, saveAdminPlacementQuestion, placementQuestionView, deleteAdminPlacementQuestion, setAdminPlacementPaused } from "@/lib/admin-placement-api";
 import { adminMediaUrl } from "@/lib/admin-media";
@@ -58,6 +58,7 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
   const groupCategory = categories.find(category => category === bankCategory);
   const groupedRows = rows.filter(row => !categories.some(category => category === row.category) || !bankCategory || row.category === bankCategory);
   const [draft, setDraft] = useState<QuestionDraft | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<PlacementQuestion | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -193,7 +194,7 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
     </section>
     {!groupedRows.length ? <AdminEmptyState title="Belum ada soal" description="Pilih kelompok dan tambahkan soal pertama untuk memulai." /> : <ol className={styles.list} aria-label="Daftar soal Placement Test">{groupedRows.map((row, index) => <li key={row.id} className={styles.card}>
       <div className={styles.content}><div className={styles.meta}><strong>Soal {index + 1}</strong><span>{row.category}</span><AdminStatusBadge status={row.published ? "Published" : "Draft"} /></div><p className={styles.prompt}><PlacementRichText value={row.prompt} /></p>{questionError(row) && <small>Belum siap: {questionError(row)}</small>}</div>
-      <div className={styles.actions}><button type="button" className="button button-secondary" aria-label={`Edit soal ${index + 1}`} onClick={() => { setError(""); setDraft({ ...row, answers: [...row.answers], mediaType: mediaType(row), order: row.order }); }}>Edit</button><button type="button" className="button button-secondary" aria-label={`Hapus soal ${index + 1}`} onClick={() => { setError(""); setDeleting(row); }}>Hapus</button></div>
+      <div className={styles.actions}>{row.category === "Dokkai" && <button type="button" className="button button-secondary" aria-label={`Pratinjau soal ${index + 1}`} onClick={() => setPreviewId(row.id)}>Pratinjau</button>}<button type="button" className="button button-secondary" aria-label={`Edit soal ${index + 1}`} onClick={() => { setError(""); setDraft({ ...row, answers: [...row.answers], mediaType: mediaType(row), order: row.order }); }}>Edit</button><button type="button" className="button button-secondary" aria-label={`Hapus soal ${index + 1}`} onClick={() => { setError(""); setDeleting(row); }}>Hapus</button></div>
     </li>)}</ol>}
 
     </> : <AdminSection title="Hasil Placement Test" description="Daftar peserta yang telah menyelesaikan Placement Test.">
@@ -228,6 +229,10 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
       {filteredLeads.length > 10 && <div className={styles.bankFooter}><span role="status">Halaman {currentLeadPage} / {leadPages} · {filteredLeads.length} peserta</span><div className={styles.pagination}><button type="button" className="button button-secondary" disabled={currentLeadPage <= 1} onClick={() => setLeadPage(currentLeadPage - 1)}>Sebelumnya</button><button type="button" className="button button-secondary" disabled={currentLeadPage >= leadPages} onClick={() => setLeadPage(currentLeadPage + 1)}>Berikutnya</button></div></div>}
     </AdminSection>}
     </AdminTabs>
+
+    <AdminDialog open={previewId !== null} title="Pratinjau Tes Placement" close={() => setPreviewId(null)}>
+      {previewId !== null && <AdminPlacementPreview settings={settings} questions={groupedRows} initialQuestionId={previewId} />}
+    </AdminDialog>
 
     <AdminDialog open={Boolean(selectedLead)} title="Detail Hasil Placement" close={close}>
       {selectedLead && <div className={styles.deleteConfirmation}>

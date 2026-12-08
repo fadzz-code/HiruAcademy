@@ -1,5 +1,6 @@
 "use client";
 
+import { ExamReadingPassage } from "@/components/exam-reading-passage";
 import { PlacementRichText } from "@/components/placement-rich-text";
 
 import { useEffect, useRef, useState } from "react";
@@ -62,7 +63,7 @@ export function AdminPlacementPreview({ settings, questions, initialQuestionId }
       </header>
       <div className="assessment-layout">{question ? <section className="question-card placement-card-custom">
         <div className="question-header-row"><span className="question-area-badge">{question.level ?? "Level belum diisi"} · {question.category} · {question.published ? "Published" : "Draft"}</span><span className="question-number-pill">Soal {index + 1}/{questions.length}</span></div>
-        {question.passage && <div className="placement-question-passage"><h3>Bacaan</h3><p style={{ whiteSpace: "pre-wrap" }}><PlacementRichText value={question.passage} /></p></div>}
+        {question.passage && (question.category === "Dokkai" ? <ExamReadingPassage key={question.id}><PlacementRichText value={question.passage} /></ExamReadingPassage> : <div className="placement-question-passage"><h3>Bacaan</h3><p style={{ whiteSpace: "pre-wrap" }}><PlacementRichText value={question.passage} /></p></div>)}
         <h2 className="placement-question-prompt"><PlacementRichText value={question.prompt} /></h2>
         {question.category === "Choukai" && <div className="placement-audio-hint" role="note"><div><strong>Soal Menyimak (Choukai)</strong><small>Dengarkan audio dan baca pertanyaan dengan teliti sebelum memilih jawaban.</small></div></div>}
         <PlacementMedia image={question.image} audio={question.audio} imageUrl={question.imageUrl} audioUrl={question.audioUrl} />
