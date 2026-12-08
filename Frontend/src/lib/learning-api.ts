@@ -14,7 +14,8 @@ export type CanonicalChapter = LearningResource & {
   mini_checkpoint?: { exists: boolean };
   mini_checkpoints?: { session: number; part: number; duration_minutes: number | null; passing_score?: number | null; question_count: number; configuration_valid: boolean }[];
 };
-export type ChapterProgress = { chapter_id: number; activities: Record<string, { total: number; completed: number; complete: boolean; completed_ids?: number[] }>; mini_eligible?: boolean; mini_completed?: boolean; mini_attempted?: boolean; mini_unlocked: boolean };
+type ActivityCounts = { required: number; completed: number };
+export type ChapterProgress = { chapter_id: number; activities: Record<string, { total: number; completed: number; complete: boolean; completed_ids?: number[] }>; activity_counts?: ActivityCounts; mini_required?: boolean; mini_eligible?: boolean; mini_completed?: boolean; mini_attempted?: boolean; mini_unlocked: boolean };
 export type LibraryModule = {
   id: string;
   resource_id: number;
@@ -84,9 +85,20 @@ export function safeLearningUrl(value?: string | null) {
     return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
   } catch { return ""; }
 }
-export function completionPercent(activities: ChapterProgress["activities"]) {
-  const totals = Object.values(activities).reduce((sum, activity) => ({ total: sum.total + activity.total, completed: sum.completed + activity.completed }), { total: 0, completed: 0 });
-  return totals.total > 0 ? Math.min(100, Math.max(0, Math.round(totals.completed / totals.total * 100))) : 0;
+export function chapterActivityCounts(progress: ChapterProgress, chapter: CanonicalChapter): ActivityCounts {
+  // ponytail: fallback for older API responses; remove after frontend and backend deploy together.
+  if (progress.activity_counts) return progress.activity_counts;
+  const activities = Object.values(progress.activities);
+  const miniRequired = progress.mini_required ?? (chapter.mini_checkpoint?.exists === true && progress.mini_eligible === true);
+  return { required: activities.length + Number(miniRequired), completed: activities.filter(activity => activity.complete).length + Number(miniRequired && progress.mini_completed === true) };
+}
+
+export function completionPercent(...counts: ActivityCounts[]) {
+  const { required, completed } = counts.reduce<ActivityCounts>((sum, count) => ({
+    required: sum.required + count.required,
+    completed: sum.completed + count.completed,
+  }), { required: 0, completed: 0 });
+  return required > 0 ? Math.round(completed * 100 / required) : 0;
 }
 export function learningVideo(value?: string | null): { kind: "native" | "youtube"; url: string } | undefined {
   const safe = safeLearningUrl(value);

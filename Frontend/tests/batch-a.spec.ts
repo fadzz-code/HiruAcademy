@@ -74,7 +74,7 @@ for (const width of [1440, 390]) {
     await expect(chapters.nth(0).getByLabel("Selesai")).toBeVisible();
     await expect(chapters.nth(0).locator(".chapter-number")).toHaveCSS("color", "rgb(50, 100, 58)");
     await expect(chapters.nth(1)).toHaveClass(/chapter-current/);
-    await expect(chapters.nth(1)).toContainText("100%"); // Rounded display must not complete chapter.
+    await expect(chapters.nth(1)).toContainText("0%"); // Partial item completion does not complete a category.
     await expect(chapters.nth(1)).toContainText("Sedang berjalan");
     await expect(chapters.nth(2)).toHaveClass(/chapter-available/);
     await expect(chapters.nth(2)).toContainText("Belum dimulai");

@@ -9,7 +9,7 @@ import { apiRequest } from "@/lib/api";
 import { chapterAttemptPath, type ServerAttempt } from "@/lib/assessment-attempt";
 import { LevelSelection } from "@/components/level-selection";
 import { useLearningRequest } from "@/components/learning-hooks";
-import { completionPercent, learningCatalog, learningChapter, learningChapters, learningMembership, learningProgress, programCode, programSlug } from "@/lib/learning-api";
+import { chapterActivityCounts, completionPercent, learningCatalog, learningChapter, learningChapters, learningMembership, learningProgress, programCode, programSlug } from "@/lib/learning-api";
 import type { JourneyChapter, JourneyLevel } from "@/lib/journey-mock";
 
 export function LearningJourney({ level }: { level?: string }) {
@@ -23,7 +23,7 @@ export function LearningJourney({ level }: { level?: string }) {
     const chapters: JourneyChapter[] = !program ? [] : await Promise.all((await learningChapters(program.id, signal)).map(async chapter => {
       const locked = chapter.access === "locked" || chapter.access === "none";
       const progress = locked ? undefined : await learningProgress(program.id, chapter.id, signal);
-      const includeMini = chapter.mini_checkpoint?.exists === true && progress?.mini_eligible === true && ["n5", "n4", "n3", "n2"].includes(program.code.toLowerCase());
+      const includeMini = progress?.mini_required ?? (chapter.mini_checkpoint?.exists === true && progress?.mini_eligible === true);
       let checkpointLabel: string | undefined;
       if (includeMini) {
         if (progress?.mini_completed) checkpointLabel = "Selesai";
@@ -44,9 +44,9 @@ export function LearningJourney({ level }: { level?: string }) {
       }
       const chapterActivities = { ...progress?.activities, ...(includeMini ? { mini: { total: 1, completed: progress?.mini_completed ? 1 : 0, complete: progress?.mini_completed === true } } : {}) };
       const activities = Object.values(chapterActivities);
-      const required = activities.filter(activity => activity.total > 0);
-      const state = locked ? "entitlementLocked" as const : required.length > 0 && required.every(activity => activity.complete) ? "completed" as const : activities.some(activity => activity.completed > 0) ? "current" as const : "available" as const;
-      return { key: `chapter-${chapter.chapter_number}`, orderLabel: String(chapter.display_number).padStart(2, "0"), title: chapter.title, description: chapter.description ?? "", state, statusLabel: state === "completed" ? "Selesai" : state === "current" ? "Sedang berjalan" : locked ? "Terkunci" : "Belum dimulai", progress: completionPercent(chapterActivities), components: Object.entries(chapterActivities).map(([label, activity]) => ({ label, weight: 0, complete: activity.complete })), checkpointUnlocked: progress?.mini_unlocked ?? false, checkpointLabel, href: locked ? undefined : `/learn/${programSlug(program.code)}/chapter-${chapter.chapter_number}` };
+      const counts = progress && chapterActivityCounts(progress, chapter);
+      const state = locked ? "entitlementLocked" as const : counts && counts.required > 0 && counts.completed === counts.required ? "completed" as const : activities.some(activity => activity.completed > 0) ? "current" as const : "available" as const;
+      return { key: `chapter-${chapter.chapter_number}`, orderLabel: String(chapter.display_number).padStart(2, "0"), title: chapter.title, description: chapter.description ?? "", state, statusLabel: state === "completed" ? "Selesai" : state === "current" ? "Sedang berjalan" : locked ? "Terkunci" : "Belum dimulai", progress: counts ? completionPercent(counts) : 0, components: Object.entries(chapterActivities).map(([label, activity]) => ({ label, weight: 0, complete: activity.complete })), checkpointUnlocked: progress?.mini_unlocked ?? false, checkpointLabel, href: locked ? undefined : `/learn/${programSlug(program.code)}/chapter-${chapter.chapter_number}` };
     }));
     return { levels, chapters, programId: program?.id, membership: learningMembership(catalog.access) };
   }, [level]);

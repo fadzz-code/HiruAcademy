@@ -28,14 +28,14 @@ class StudentLearningController extends Controller
             ->inCurriculumOrder()->get();
         $byId = $programs->keyBy('id');
         foreach ($chapters as $chapter) {
-            $state = $access['learning'][$byId->get($chapter->program_id)->code] ?? 'none';
-            $chapter->setAttribute('access', $state === 'full' || ($state === 'preview' && $chapter->chapter_number === 1) ? $state : 'locked');
+            $code = $byId->get($chapter->program_id)->code;
+            $chapter->setAttribute('access', $policy->canAccessChapter($request->user(), $code, $chapter->chapter_number, $access['learning']) ? $access['learning'][$code] : 'locked');
         }
         $rows = $programs->flatMap(fn ($program) => $chapters->where('program_id', $program->id)->map(fn ($chapter) => [
             'program_id' => $program->id,
             'chapter' => (new StudentChapterResource($chapter))->resolve($request),
         ]));
-        $progressById = $progress->batch($request->user(), $chapters->filter(fn ($chapter) => $chapter->access !== 'locked'), $byId);
+        $progressById = $progress->batch($request->user(), $chapters->filter(fn ($chapter) => $chapter->access !== 'locked'), $byId, $access['learning']);
 
         return response()->json(['data' => [
             'programs' => LearningProgramResource::collection($programs),
@@ -122,11 +122,17 @@ class StudentLearningController extends Controller
         ]);
     }
 
-    public function overallProgress(Request $request, EntitlementService $entitlements, ChapterAccessPolicy $policy)
+    public function overallProgress(Request $request, EntitlementService $entitlements, ChapterAccessPolicy $policy, LearningProgressService $progress)
     {
         $user = $request->user();
         $access = $entitlements->effectiveAccess($user)['learning'];
         $programs = $policy->scopePrograms(Program::query(), $user, $access)->orderBy('sort_order')->orderBy('id')->get();
+        $byId = $programs->keyBy('id');
+        $chapters = Chapter::withDisplayNumber()->whereIn('program_id', $programs->modelKeys())->where('status', 'published')
+            ->inCurriculumOrder()->get()->filter(fn (Chapter $chapter) =>
+                $policy->canAccessChapter($user, $byId->get($chapter->program_id)->code, $chapter->chapter_number, $access));
+        $progressById = $progress->batch($user, $chapters, $byId, $access);
+        $chaptersByProgram = $chapters->groupBy('program_id');
 
         $totalReq = 0;
         $totalComp = 0;
@@ -138,35 +144,13 @@ class StudentLearningController extends Controller
             if ($progAccess === 'none') {
                 continue;
             }
-            $chapters = Chapter::withDisplayNumber()->where('program_id', $prog->id)->where('status', 'published')
-                ->inCurriculumOrder()->get();
-
             $progReq = 0;
             $progComp = 0;
 
-            foreach ($chapters as $ch) {
-                if (! $policy->canAccessChapter($user, $prog->code, $ch->chapter_number)) {
-                    continue;
-                }
-                $reqVideo = $ch->videoLessons()->where('status', 'published')->count();
-                $reqMod = $ch->modules()->where('status', 'published')->count();
-                $reqFc = $ch->flashcards()->where('status', 'published')->exists() ? 1 : 0;
-                $reqAud = in_array($prog->family, ['foundation', 'jlpt'], true) ? $ch->audioQuestions()->where('status', 'published')->count() : 0;
-                $reqRd = in_array($prog->family, ['foundation', 'jlpt'], true) ? $ch->readingPassages()->where('status', 'published')->count() : 0;
-                $chReq = $reqVideo + $reqMod + $reqFc + $reqAud + $reqRd;
-
-                $compCount = ActivityCompletion::where('user_id', $user->id)->where('chapter_id', $ch->id)->count();
-                if ($prog->code === 'dasar') {
-                    $activities = app(LearningProgressService::class)->progress($user, $prog, $ch)['activities'];
-                    $chReq = $compCount = 0;
-                    foreach ($activities as $type => $activity) {
-                        $chReq += $type === 'flashcard' ? (int) ($activity['total'] > 0) : $activity['total'];
-                        $compCount += $type === 'flashcard' ? (int) $activity['complete'] : $activity['completed'];
-                    }
-                }
-
+            foreach ($chaptersByProgram->get($prog->id, []) as $ch) {
+                ['required' => $chReq, 'completed' => $compCount] = $progressById[$ch->id]['activity_counts'];
                 $progReq += $chReq;
-                $progComp += min($chReq, $compCount);
+                $progComp += $compCount;
 
                 $chapterStats[] = [
                     'chapter_id' => $ch->id,
@@ -175,8 +159,8 @@ class StudentLearningController extends Controller
                     'display_number' => $ch->display_number,
                     'title' => $ch->title,
                     'required' => $chReq,
-                    'completed' => min($chReq, $compCount),
-                    'percentage' => $chReq > 0 ? (int) round(min($chReq, $compCount) * 100 / $chReq) : 0,
+                    'completed' => $compCount,
+                    'percentage' => $progress->completionPercent($compCount, $chReq),
                     'is_complete' => $chReq > 0 && $compCount >= $chReq,
                 ];
             }
@@ -190,11 +174,11 @@ class StudentLearningController extends Controller
                 'level' => strtoupper($prog->code === 'dasar' ? 'Dasar' : ($prog->code === 'ssw-food' ? 'SSW' : $prog->code)),
                 'required' => $progReq,
                 'completed' => $progComp,
-                'percentage' => $progReq > 0 ? (int) round($progComp * 100 / $progReq) : 0,
+                'percentage' => $progress->completionPercent($progComp, $progReq),
             ];
         }
 
-        $overallPct = $totalReq > 0 ? (int) round($totalComp * 100 / $totalReq) : 0;
+        $overallPct = $progress->completionPercent($totalComp, $totalReq);
 
         // Kanji mastered: completed modules of type kanji
         $kanjiCompleted = ActivityCompletion::where('user_id', $user->id)

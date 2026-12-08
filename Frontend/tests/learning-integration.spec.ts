@@ -106,9 +106,9 @@ test("journey uses approved descriptions and actual completion percentage", asyn
 test("dashboard primary percentage follows selected program real completion", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await mockLearning(page, false, { chapter_id: 9, activities: { flashcard: { total: 4, completed: 3, complete: false } }, mini_unlocked: false });
+  await mockLearning(page, false, { chapter_id: 9, activities: { video: { total: 1, completed: 1, complete: true }, flashcard: { total: 4, completed: 3, complete: false } }, activity_counts: { required: 2, completed: 1 }, mini_unlocked: false });
   await page.goto("/dashboard");
-  await expect(page.getByText("75%", { exact: true })).toBeVisible();
+  await expect(page.getByText("50%", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Papan Peringkat", exact: true })).toBeVisible();
   await expect(page.getByText("0 XP", { exact: true })).toBeVisible();
   await expect(page.getByText("Belum ada data untuk ditampilkan.", { exact: true })).toBeVisible();
@@ -158,7 +158,10 @@ test("dashboard account change discards pending previous account response", asyn
     reads += 1;
     const owner = account;
     if (owner === 71) { started(); await gate; }
-    await route.fulfill({ json: { data: dashboardFixture([{ id: 5, code: "n5", name: "JLPT N5", family: "jlpt" }], { learning: { n5: "preview" }, replay_levels: [], source_grants: [] }, () => [{ id: 9, chapter_number: 1, display_number: 1, title: `Private chapter ${owner}`, access: "preview", sort_order: 0 }], chapter_id => ({ chapter_id, activities: { module: { total: 4, completed: owner === 71 ? 3 : 1, complete: false } }, mini_unlocked: false })) } });
+    await route.fulfill({ json: { data: dashboardFixture([{ id: 5, code: "n5", name: "JLPT N5", family: "jlpt" }], { learning: { n5: "preview" }, replay_levels: [], source_grants: [] }, () => [{ id: 9, chapter_number: 1, display_number: 1, title: `Private chapter ${owner}`, access: "preview", sort_order: 0 }], chapter_id => ({ chapter_id, activities: Object.fromEntries(["video", "module", "flashcard", "audio"].map((type, index) => {
+      const complete = index < (owner === 71 ? 3 : 1);
+      return [type, { total: 1, completed: Number(complete), complete }];
+    })), mini_unlocked: false })) } });
   });
   await page.goto("/dashboard");
   await pending;

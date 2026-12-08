@@ -64,12 +64,17 @@ class LearningProgressService
         }
         $readingReady = ! in_array('reading', $types, true) || ! $chapter->readingPassages()->where('status', 'published')->whereDoesntHave('questions', fn ($query) => $query->where('status', 'published'))->exists();
 
-        return $this->assemble($program, $chapter, $resources, $completions, $readingReady, $this->miniEligible($user, $program), $this->miniCompleted($user, $chapter),
-            LearningAttempt::where('user_id', $user->id)->where('chapter_id', $chapter->id)
-                ->where('kind', 'mini')->where('status', 'completed')->exists());
+        $miniQuestions = $chapter->miniCheckpointQuestions()->where('status', 'published')->get()->toArray();
+        $miniAttempts = LearningAttempt::where('user_id', $user->id)->where('chapter_id', $chapter->id)
+            ->where('kind', 'mini')->where('status', 'completed')->orderBy('id')->get()
+            ->map(fn ($attempt) => $attempt->makeVisible(['content_snapshot', 'result_snapshot'])->toArray())->all();
+
+        return $this->assemble($program, $chapter, $resources, $completions, $readingReady, $this->miniEligible($user, $program),
+            $this->miniCompletionEvidence($user->id, $chapter->id, $miniQuestions, $miniAttempts) !== null,
+            $miniAttempts !== [], $miniQuestions !== []);
     }
 
-    public function assemble(Program $program, Chapter $chapter, array $resources, array $completions, bool $readingReady, bool $miniEligible = false, bool $miniCompleted = false, bool $miniAttempted = false): array
+    public function assemble(Program $program, Chapter $chapter, array $resources, array $completions, bool $readingReady, bool $miniEligible = false, bool $miniCompleted = false, bool $miniAttempted = false, bool $miniAvailable = false): array
     {
         $activities = [];
         foreach ($this->requiredTypes($program) as $type) {
@@ -85,19 +90,28 @@ class LearningProgressService
             ];
         }
 
-        $required = $program->family === 'jlpt' ? $activities : array_filter($activities, fn ($activity) => $activity['total'] > 0);
+        $miniPrerequisites = $program->family === 'jlpt' ? $activities : array_filter($activities, fn ($activity) => $activity['total'] > 0);
 
-        return ['chapter_id' => $chapter->id, 'activities' => $activities, 'mini_eligible' => $miniEligible, 'mini_completed' => $miniCompleted, 'mini_attempted' => $miniAttempted || $miniCompleted, 'mini_unlocked' => $miniEligible && $required !== [] && ! in_array(false, array_column($required, 'complete'), true)];
+        $miniRequired = $miniEligible && $miniAvailable;
+
+        return [
+            'chapter_id' => $chapter->id,
+            'activities' => $activities,
+            'mini_eligible' => $miniEligible,
+            'mini_completed' => $miniCompleted,
+            'mini_attempted' => $miniAttempted || $miniCompleted,
+            'mini_unlocked' => $miniEligible && $miniPrerequisites !== [] && ! in_array(false, array_column($miniPrerequisites, 'complete'), true),
+            'mini_required' => $miniRequired,
+            'activity_counts' => [
+                'required' => count($activities) + (int) $miniRequired,
+                'completed' => count(array_filter(array_column($activities, 'complete'))) + (int) ($miniRequired && $miniCompleted),
+            ],
+        ];
     }
 
-    private function miniCompleted(User $user, Chapter $chapter): bool
+    public function completionPercent(int $completed, int $required): int
     {
-        $resources = $chapter->miniCheckpointQuestions()->where('status', 'published')->get()->toArray();
-        $attempts = LearningAttempt::where('user_id', $user->id)->where('chapter_id', $chapter->id)
-            ->where('kind', 'mini')->where('status', 'completed')->orderBy('id')->get()
-            ->map(fn ($attempt) => $attempt->makeVisible(['content_snapshot', 'result_snapshot'])->toArray())->all();
-
-        return $this->miniCompletionEvidence($user->id, $chapter->id, $resources, $attempts) !== null;
+        return $required > 0 ? (int) round($completed * 100 / $required) : 0;
     }
 
     /** Published question groups require completed server-scored passing attempts; never expose answers. */
@@ -166,8 +180,12 @@ class LearningProgressService
         return $evidence;
     }
 
-    public function batch(User $user, Collection $chapters, Collection $programs): array
+    public function batch(User $user, Collection $chapters, Collection $programs, ?array $learning = null): array
     {
+        if ($chapters->isEmpty()) {
+            return [];
+        }
+
         $published = fn ($query) => $query->where('status', 'published')->select(['id', 'chapter_id']);
         $chapters->load([
             'videoLessons' => $published,
@@ -193,20 +211,21 @@ class LearningProgressService
             }
         }
         $completions = ActivityCompletion::where('user_id', $user->id)->whereIn('chapter_id', $chapters->modelKeys())->whereIn('resource_id', array_unique($allIds))
-            ->get(['type', 'resource_id'])->groupBy('type')->map(fn ($rows) => $rows->pluck('resource_id')->map(fn ($id) => (int) $id)->all())->all();
+            ->get(['chapter_id', 'type', 'resource_id'])->groupBy(['chapter_id', 'type'])
+            ->map(fn ($types) => $types->map(fn ($rows) => $rows->pluck('resource_id')->map(fn ($id) => (int) $id)->all()))->toArray();
         $miniAttempts = LearningAttempt::where('user_id', $user->id)->whereIn('chapter_id', $chapters->modelKeys())
             ->where('kind', 'mini')->where('status', 'completed')->orderBy('id')->get()
             ->map(fn ($attempt) => $attempt->makeVisible(['content_snapshot', 'result_snapshot'])->toArray())->groupBy('chapter_id');
-        $learning = app(EntitlementService::class)->effectiveAccess($user)['learning'];
+        $learning ??= app(EntitlementService::class)->effectiveAccess($user)['learning'];
         $result = [];
         foreach ($chapters as $chapter) {
             $program = $programs->get($chapter->program_id);
-            $result[$chapter->id] = $this->assemble($program, $chapter, $resources[$chapter->id], $completions,
+            $result[$chapter->id] = $this->assemble($program, $chapter, $resources[$chapter->id], $completions[$chapter->id] ?? [],
                 ! $chapter->readingPassages->contains(fn ($passage) => $passage->questions->isEmpty()),
                 $this->miniEligible($user, $program, $learning),
                 $this->miniCompletionEvidence($user->id, $chapter->id, $chapter->miniCheckpointQuestions->toArray(),
                     $miniAttempts->get($chapter->id, collect())->all()) !== null,
-                $miniAttempts->has($chapter->id));
+                $miniAttempts->has($chapter->id), $chapter->miniCheckpointQuestions->isNotEmpty());
         }
 
         return $result;

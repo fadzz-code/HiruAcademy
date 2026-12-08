@@ -25,13 +25,13 @@ class ChapterAccessPolicy
             ->orWhere(fn (Builder $inactive) => $inactive->where('status', 'inactive')->whereIn('code', $fullCodes)));
     }
 
-    public function canAccessChapter(User $user, string $programCode, int $chapterNumber): bool
+    public function canAccessChapter(User $user, string $programCode, int $chapterNumber, ?array $learning = null): bool
     {
         if ($chapterNumber < 1) {
             return false;
         }
 
-        $state = $this->entitlements->effectiveAccess($user)['learning'][$programCode] ?? 'none';
+        $state = ($learning ?? $this->entitlements->effectiveAccess($user)['learning'])[$programCode] ?? 'none';
 
         return $state === 'full' || ($state === 'preview' && $chapterNumber === 1);
     }

@@ -6,7 +6,7 @@ import { StudentDashboard } from "@/components/student-dashboard";
 import { useAuth } from "@/components/auth-provider";
 import { useLearningRequest } from "@/components/learning-hooks";
 import { getDashboardData } from "@/lib/dashboard-mock";
-import { completionPercent, learningDashboard, learningMembership, programSlug } from "@/lib/learning-api";
+import { chapterActivityCounts, completionPercent, learningDashboard, learningMembership, programSlug } from "@/lib/learning-api";
 
 export function LearningDashboard() {
   const { user } = useAuth();
@@ -15,8 +15,7 @@ export function LearningDashboard() {
   const data = getDashboardData(learningMembership(request.data.catalog.access));
   const chapters = accessibleJourney(request.data);
   const next = chapters.find(item => Object.values(item.progress.activities).some(activity => !activity.complete) || (item.progress.mini_unlocked && !item.progress.mini_completed)) ?? chapters[0];
-  const activities = chapters.filter(item => item.program.id === next?.program.id).flatMap(item => Object.values(item.progress.activities));
-  const percent = completionPercent(Object.fromEntries(activities.map((activity, index) => [index, activity])));
+  const percent = completionPercent(...chapters.filter(item => item.program.id === next?.program.id).map(({ progress, chapter }) => chapterActivityCounts(progress, chapter)));
   data.config.target = user?.target_jlpt ? `Target JLPT: ${user.target_jlpt}` : "—";
   data.config.level = next?.program.name ?? "—";
   data.config.continue.title = next?.chapter.title ?? "Belum tersedia";

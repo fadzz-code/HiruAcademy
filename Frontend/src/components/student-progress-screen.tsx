@@ -97,7 +97,7 @@ export function StudentProgressScreen() {
         <h2>Progress per Level</h2>
         <div style={{ display: "grid", gap: "12px", marginTop: "16px" }}>
           {data.programs.map((prog, index) => {
-            const status = prog.percentage === 100 ? "Selesai" : prog.percentage > 0 ? "Aktif" : "Belum Selesai";
+            const status = prog.required > 0 && prog.completed === prog.required ? "Selesai" : prog.completed > 0 ? "Aktif" : "Belum Selesai";
             return (
               <article key={prog.code} className="milestone-item">
                 <span className="milestone-number">{String(index + 1).padStart(2, "0")}</span>
@@ -124,7 +124,7 @@ export function StudentProgressScreen() {
                 <span className="milestone-number">{String(ch.display_number).padStart(2, "0")}</span>
                 <div className="milestone-info">
                   <strong>{ch.title} ({ch.program_code.toUpperCase()})</strong>
-                  <small>{ch.completed}/{ch.required} materi selesai</small>
+                  <small>{ch.completed}/{ch.required} aktivitas selesai</small>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
                   <strong style={{ color: "var(--orange-dark)", fontSize: "14px" }}>{ch.percentage}%</strong>

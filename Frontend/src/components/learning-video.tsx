@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { LuArrowLeft, LuArrowRight, LuCircle, LuCircleCheck, LuPlay } from "react-icons/lu";
 import type { IconType } from "react-icons";
-import { learningVideo, type CanonicalChapter, type ChapterProgress } from "@/lib/learning-api";
+import { chapterActivityCounts, learningVideo, type CanonicalChapter, type ChapterProgress } from "@/lib/learning-api";
 import styles from "./learning-video.module.css";
 
 type Activity = { path: string; title: string; type: string; Icon: IconType; href: string };
@@ -11,7 +11,7 @@ type Activity = { path: string; title: string; type: string; Icon: IconType; hre
 export function LearningVideo({ chapter, levelLabel, base, progress, activities, busy, onComplete }: { chapter: CanonicalChapter; levelLabel: string; base: string; progress: ChapterProgress; activities: Activity[]; busy: boolean; onComplete: (id: number) => Promise<ChapterProgress> }) {
   const videos = [...(chapter.video_lessons ?? [])].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
   const completed = progress.activities.video?.completed_ids ?? [];
-  const finishedActivities = activities.filter(activity => progress.activities[activity.type]?.complete).length;
+  const { completed: finishedActivities, required } = chapterActivityCounts(progress, chapter);
   const nextActivity = activities.find(activity => activity.path !== "video");
   return <div className={styles.page}>
     <header className={styles.header}><span>{levelLabel} · Chapter {chapter.display_number}</span><h1>{chapter.title}</h1><p>Pelajari materi melalui video berikut, lalu lanjutkan ke aktivitas berikutnya.</p></header>
@@ -32,7 +32,7 @@ export function LearningVideo({ chapter, levelLabel, base, progress, activities,
         </article>;
       })}
       <Link className={styles.back} href={base}><LuArrowLeft aria-hidden="true" />Kembali ke Aktivitas Chapter</Link>
-    </div><aside className={styles.chapter} aria-label="Navigasi isi chapter"><header><h2>Isi Chapter {chapter.display_number}</h2><p>{finishedActivities} dari {activities.length} aktivitas selesai</p><progress value={finishedActivities} max={activities.length || 1} aria-label="Progres aktivitas chapter" /></header>
+    </div><aside className={styles.chapter} aria-label="Navigasi isi chapter"><header><h2>Isi Chapter {chapter.display_number}</h2><p>{finishedActivities} dari {required} aktivitas selesai</p><progress value={finishedActivities} max={required || 1} aria-label="Progres aktivitas chapter" /></header>
       <nav aria-label="Aktivitas chapter"><ul>{activities.map(({ path, title, type, Icon, href }) => { const done = progress.activities[type]?.complete; return <li key={path}><Link href={href} className={path === "video" ? styles.current : undefined} aria-current={path === "video" ? "page" : undefined}><span className={styles.activityIcon}><Icon aria-hidden="true" /></span><span><strong>{title}</strong><small>{path === "video" ? done ? "Sedang dibuka · Selesai" : "Sedang dibuka" : done ? "Selesai" : "Belum selesai"}</small></span>{done && <LuCircleCheck className={styles.check} aria-label="Selesai" />}</Link></li>; })}</ul></nav>
     </aside></div>
   </div>;
