@@ -15,7 +15,25 @@
   line-height: 2;
 }
 
+.chapter-audio-assessment .learning-question-card > :is(h2, .assessment-question-instruction, p[lang="ja"]) {
+  font-size: 18px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.chapter-audio-assessment .learning-question-card > :is(h2, .assessment-question-instruction) > .placement-rich-content {
+  line-height: inherit;
+}
+
+.chapter-audio-assessment .learning-question-card > :is(h2, .assessment-question-instruction, p[lang="ja"]) rt {
+  font-size: .55em;
+  line-height: 1;
+  font-weight: 400;
+}
+
 /* Scope content only; keep UI typography and intentional rich-text formatting. */
+.chapter-audio-assessment .learning-question-card > :is(h2, .assessment-question-instruction, p[lang="ja"]),
 .tryout-readable-content :is(.placement-rich-content, .exam-reading-scroll, [lang="ja"]),
 .placement-assessment .exam-reading-scroll {
   font-family: var(--font-tryout-japanese), "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;

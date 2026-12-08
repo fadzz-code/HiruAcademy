@@ -795,7 +795,7 @@ export function BackendAssessmentRunner({ path, domain = "learning", title, star
               ) : question.audio_url && !flexible ? <p role="status">Audio belum tersedia.</p> : null}
 
               <AssessmentContent content={tryoutImages ? question : {}}>
-              {!isReading && question.instruction && <p className={miniContext ? "mini-question-instruction" : undefined}><PlacementRichText value={question.instruction} /></p>}
+              {!isReading && question.instruction && <p className={miniContext ? "mini-question-instruction" : "assessment-question-instruction"}><PlacementRichText value={question.instruction} /></p>}
 
               {readingLayout ? <div className="reading-question-copy" tabIndex={0} role="region" aria-label="Isi pertanyaan">
 

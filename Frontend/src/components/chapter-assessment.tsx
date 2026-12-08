@@ -5,6 +5,7 @@ import "./reading-layout.css";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { useAuth } from "@/components/auth-provider";
 import { BackendAssessmentRunner } from "@/components/backend-assessment-runner";
+import { tryOutJapaneseFont } from "@/components/exam-reading-passage";
 import { loadChapterContext, useLearningRequest, type ChapterContext, type LearningCatalog } from "@/components/learning-hooks";
 import { chapterAttemptPath } from "@/lib/assessment-attempt";
 import { MiniLockedDialog } from "@/components/mini-locked-dialog";
@@ -34,7 +35,7 @@ export function ChapterAssessment({ level, chapterSlug, kind, context, resolvedC
   if (kind === "mini" && (!["n5", "n4", "n3", "n2"].includes(program.code) || progress?.mini_eligible === false || !progress?.mini_unlocked)) return <section className="learning-question-page"><h1>Mini Checkpoint</h1><MiniLockedDialog access={chapter.access} progress={progress} chapterHref={`/learn/${level}/${chapterSlug}`} /></section>;
   if (kind === "mini") return <MiniChapterAssessment key={`${program.id}/${chapter.id}`} programId={program.id} chapter={chapter} level={program.name} chapterHref={`/learn/${level}/${chapterSlug}`} />;
   return <>
-    <BackendAssessmentRunner key={`${program.id}/${chapter.id}/${kind}`} path={chapterAttemptPath(program.id, chapter.id)} title={kind === "audio" ? "Audio" : "Reading"} className={kind === "reading" ? "learning-question-page reading-assessment" : undefined} startBody={{ kind }} autoStart={autoStart} readingContext={kind === "reading" ? { label: `${program.name} · ${chapter.title}`, href: `/learn/${level}/${chapterSlug}` } : undefined} />
+    <BackendAssessmentRunner key={`${program.id}/${chapter.id}/${kind}`} path={chapterAttemptPath(program.id, chapter.id)} title={kind === "audio" ? "Audio" : "Reading"} className={kind === "reading" ? "learning-question-page reading-assessment" : `learning-question-page chapter-audio-assessment ${tryOutJapaneseFont.variable}`} startBody={{ kind }} autoStart={autoStart} readingContext={kind === "reading" ? { label: `${program.name} · ${chapter.title}`, href: `/learn/${level}/${chapterSlug}` } : undefined} />
   </>;
 }
 
