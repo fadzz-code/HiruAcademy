@@ -22,7 +22,7 @@ class TryOutProgramCatalogTest extends TestCase
         $admin->role = 'admin';
         $admin->save();
         $this->actingAs($admin);
-        $legacy = Program::create(['code' => 'ssw-legacy', 'slug' => 'ssw-legacy', 'name' => 'SSW', 'family' => 'interview', 'status' => 'active']);
+        $legacy = Program::create(['code' => 'ssw-legacy', 'slug' => 'ssw-legacy', 'name' => 'SSW', 'family' => 'interview', 'sort_order' => 99, 'status' => 'active']);
         $endpoint = '/api/admin/try-outs';
 
         foreach (Program::whereIn('code', ['dasar', 'interview'])->get() as $program) {
