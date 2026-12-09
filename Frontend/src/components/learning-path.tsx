@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LuCompass, LuLayers, LuTarget, LuCheck } from "react-icons/lu";
+import { jlptTryOutCatalog } from "@/lib/tryout-programs";
 
 interface LearningPathItem {
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -35,7 +36,7 @@ const learningPathData: LearningPathItem[] = [
   {
     icon: LuTarget,
     step: "03",
-    label: "Try Out JLPT",
+    label: jlptTryOutCatalog.label,
     title: "Ukur Kesiapanmu",
     description:
       "Kerjakan simulasi JLPT, lihat hasilnya, lalu pelajari pembahasan untuk mengetahui bagian yang perlu ditingkatkan.",

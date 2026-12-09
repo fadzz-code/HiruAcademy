@@ -6,7 +6,7 @@ import { StudentNavigation } from "@/components/student-navigation";
 import { StudentTopbar } from "@/components/student-topbar";
 import { LuArrowRight, LuCalendarDays, LuClock, LuFileText, LuLayers3, LuLockKeyhole } from "react-icons/lu";
 import { useRouter, useSearchParams } from "next/navigation";
-import { findTryOutCatalogProgram, isSswTryOutProgram, tryOutCatalogPath, type TryOutProgram } from "@/lib/tryout-programs";
+import { findTryOutCatalogProgram, isSswTryOutProgram, jlptTryOutCatalog, tryOutCatalogPath, type TryOutProgram } from "@/lib/tryout-programs";
 import type { StudentBreadcrumbItem } from "@/components/student-breadcrumb";
 import styles from "./assessment-access.module.css";
 import { useCallback, useEffect, useState } from "react";
@@ -113,7 +113,7 @@ export function SenseiTryoutScreen({ membership = "sensei", kind = "tryout", pro
   ];
   const frame = (content: ReactNode) => <div className="supporting-shell student-shell"><StudentNavigation membership={membership} /><div className="supporting-body"><StudentTopbar membership={membership} backToDashboard breadcrumbs={breadcrumbs} /><main className="supporting-main">{content}</main></div></div>;
   const content = () => {
-  if (!checkpoint && !scope) return <div className="sensei-tryout"><h1>Program Try Out tidak ditemukan</h1><Link href={`/tryout?membership=${membership}`}>Lihat Try Out JLPT</Link></div>;
+  if (!checkpoint && !scope) return <div className="sensei-tryout"><h1>Program Try Out tidak ditemukan</h1><Link href={`/tryout?membership=${membership}`}>Lihat {jlptTryOutCatalog.label}</Link></div>;
   if (active?.can_access === false) return <div className={styles.page}><header><p className="dash-kicker">{title.toUpperCase()}</p><h1>{active.title}</h1></header><section className={styles.locked} aria-labelledby="assessment-access-title"><span className={styles.icon} aria-hidden="true"><LuLockKeyhole /></span><div><h2 id="assessment-access-title">Buka akses {scope?.program ? title : `${title} ${active.level.toUpperCase()}`}</h2><p>{checkpoint ? `Checkpoint ini tersedia untuk siswa JLPT ${active.level.toUpperCase()} dengan paket Belajar dengan Sensei.` : `Try Out ini memerlukan membership program ${active.program_name ?? scope?.program?.name ?? active.level.toUpperCase()}.`}</p><p className={styles.hint}>Program dan paket yang sesuai akan langsung dipilihkan di halaman membership.</p><div className={styles.actions}><Link className="button button-primary" href={`/renewal?target=${encodeURIComponent(active.level)}&plan=${checkpoint ? "sensei" : "lms"}`}>Lihat Paket {checkpoint ? "Belajar dengan Sensei" : "Belajar Mandiri"}</Link><button type="button" className="button button-secondary" onClick={backToList}>Kembali ke Daftar</button></div></div></section></div>;
   if (active) return <div className="sensei-tryout" data-membership={membership}>{history.error && <p role="alert">{history.error}</p>}<BackendAssessmentRunner key={`${active.id}-${resumeRevision}`} startActions={resumable || completed.length ? busy => <>
     {resumable && <div className="tryout-resume-notice"><p>Ada {title} yang masih aktif. Lanjutkan untuk memakai jawaban dan waktu yang tersimpan, atau mulai attempt baru.</p><button className="button button-secondary" type="button" disabled={busy} onClick={() => openAttempt(resumable.id)}>Lanjutkan {title}</button></div>}
@@ -136,8 +136,8 @@ export function SenseiTryoutScreen({ membership = "sensei", kind = "tryout", pro
       {catalog.error && <p role="alert">{catalog.error} <button type="button" onClick={catalog.retry}>Coba Lagi</button></p>}
       {loading && <LoadingSkeleton variant="cards" label="Memuat paket Try Out…" />}
       {!loading && catalog.data && packageId && <p role="status">Paket Try Out tidak tersedia.</p>}
-      {!loading && packages?.length === 0 && <p role="status">{level ? `Tidak ada paket Try Out untuk ${level}.` : "Belum ada paket Try Out JLPT yang dipublikasikan."}</p>}
-      {!loading && packages && packages.length > 0 && <section className="jlpt-tryout-grid" aria-label="Paket Try Out JLPT">
+      {!loading && packages?.length === 0 && <p role="status">{level ? `Tidak ada paket Try Out untuk ${level}.` : `Belum ada paket ${title} yang dipublikasikan.`}</p>}
+      {!loading && packages && packages.length > 0 && <section className="jlpt-tryout-grid" aria-label={`Paket ${title}`}>
         {packages.map(item => {
           const sessions = item.session_count ?? tryOutTimingSessions.length;
           const minutes = estimatedMinutes(item, sessions);

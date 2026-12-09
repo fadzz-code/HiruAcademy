@@ -3,7 +3,7 @@ import { apiRequest } from "@/lib/api";
 export type TryOutProgram = { id: number; code: string; slug?: string; name: string; family: string; status?: string };
 export type TryOutCatalogProgram = { segment: string; label: string; scope: string; program?: TryOutProgram };
 
-export const jlptTryOutCatalog: TryOutCatalogProgram = { segment: "", label: "Try Out JLPT", scope: "jlpt" };
+export const jlptTryOutCatalog: TryOutCatalogProgram = { segment: "", label: "Try Out JLPT & JFT", scope: "jlpt" };
 export const isJlptTryOutProgram = (program: TryOutProgram) => program.family === "jlpt" && /^n[1-5]$/.test(program.code);
 // ponytail: Keep legacy SSW records visible until their DB family is corrected.
 export const isSswTryOutProgram = (program: TryOutProgram) => program.family === "ssw"
@@ -12,7 +12,9 @@ export const tryOutCatalogPath = (base: string, segment: string) => segment ? `$
 
 export function tryOutCatalogPrograms(programs: TryOutProgram[]): TryOutCatalogProgram[] {
   return [jlptTryOutCatalog, ...programs.filter(isSswTryOutProgram).map(program => ({
-    segment: program.slug || program.code, label: `Try Out ${program.name}`, scope: String(program.id), program,
+    segment: program.slug || program.code,
+    label: program.name.trim().toLowerCase() === "ssw pengolahan makanan" ? "Try Out SSW" : `Try Out ${program.name}`,
+    scope: String(program.id), program,
   }))];
 }
 
