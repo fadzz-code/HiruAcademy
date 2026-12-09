@@ -119,6 +119,7 @@ Route::prefix('api')->middleware(['throttle:api', AuthenticateSession::class])->
         Route::post('placement-previews/{attempt}/submit', [PublicPlacementController::class, 'submit'])->whereNumber('attempt');
         Route::get('placement-leads', [AdminPlacementLeadController::class, 'index']);
         Route::patch('placement-leads/{attempt}', [AdminPlacementLeadController::class, 'update']);
+        Route::delete('placement-leads/{attempt}', [AdminPlacementLeadController::class, 'destroy'])->whereNumber('attempt');
         Route::patch('offers/{offer}', [ProgramOfferController::class, 'update']);
         Route::get('notifications', [AdminNotificationController::class, 'index']);
         Route::post('notifications', [AdminNotificationController::class, 'store']);

@@ -50,6 +50,9 @@ export async function startAdminPlacementPreview(configId: number) {
 export async function loadAdminPlacementLeads(signal?: AbortSignal) {
   return (await apiRequest<{ data: PlacementLead[] }>("/api/admin/placement-leads", { signal })).data;
 }
+export function deleteAdminPlacementLead(id: number) {
+  return apiRequest<void>(`/api/admin/placement-leads/${id}`, { method: "DELETE" });
+}
 export async function updateAdminPlacementLead(id: number, status: "new" | "contacted") {
   return (await apiRequest<{ data: { id: number; status: string } }>(`/api/admin/placement-leads/${id}`, { method: "PATCH", body: JSON.stringify({ status }) })).data;
 }

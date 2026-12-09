@@ -4,14 +4,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { PlacementRichText, PlacementTextEditor } from "@/components/placement-rich-text";
 import { placementText } from "@/lib/placement-rich-text";
-import { LuCircleCheck, LuCopy, LuSettings, LuTriangleAlert } from "react-icons/lu";
-import { type FormEvent, useState } from "react";
+import { LuCircleCheck, LuCopy, LuSettings, LuTrash2, LuTriangleAlert } from "react-icons/lu";
+import { type FormEvent, useRef, useState } from "react";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { AdminMediaUpload } from "@/components/admin-media-upload";
 import { AdminDataTable, AdminDialog, AdminEmptyState, AdminFilterToolbar, AdminPageHeader, AdminSection, AdminShell, AdminStatusBadge, AdminTabs } from "@/components/admin-primitives";
 import { AdminPlacementPreview, type PlacementQuestion, type PlacementSettings } from "@/components/admin-placement-preview";
 import { useLearningRequest } from "@/components/learning-hooks";
-import { loadAdminPlacement, loadAdminPlacementLeads, saveAdminPlacement, saveAdminPlacementQuestion, placementQuestionView, deleteAdminPlacementQuestion, setAdminPlacementPaused } from "@/lib/admin-placement-api";
+import { loadAdminPlacement, loadAdminPlacementLeads, saveAdminPlacement, saveAdminPlacementQuestion, placementQuestionView, deleteAdminPlacementLead, deleteAdminPlacementQuestion, setAdminPlacementPaused, type PlacementLead } from "@/lib/admin-placement-api";
 import { adminMediaUrl } from "@/lib/admin-media";
 import { studentWhatsAppUrl } from "@/lib/admin-whatsapp";
 import styles from "./admin-placement-builder.module.css";
@@ -69,7 +69,12 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
   const [leadSearch, setLeadSearch] = useState("");
   const [leadPage, setLeadPage] = useState(1);
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
-  const leads = (leadsRequest.data ?? []).filter(lead => !lead.attempt_status || lead.attempt_status === "completed");
+  const [deletingLead, setDeletingLead] = useState<PlacementLead | null>(null);
+  const [deletedLeadIds, setDeletedLeadIds] = useState<number[]>([]);
+  const [leadDeleteError, setLeadDeleteError] = useState("");
+  const cancelLeadDelete = useRef<HTMLButtonElement>(null);
+  const leadSearchInput = useRef<HTMLInputElement>(null);
+  const leads = (leadsRequest.data ?? []).filter(lead => !deletedLeadIds.includes(lead.id) && (!lead.attempt_status || lead.attempt_status === "completed"));
   const filteredLeads = leads.filter(lead => {
     const query = leadSearch.trim().toLocaleLowerCase("id-ID");
     if (!query) return true;
@@ -109,6 +114,36 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
       setCopyMessage("Nomor WhatsApp berhasil disalin.");
     } catch {
       setCopyMessage("Gagal menyalin. Pilih nomor WhatsApp dan salin secara manual.");
+    }
+  }
+
+  function confirmLeadDelete(lead: PlacementLead) {
+    setLeadDeleteError("");
+    setMessage("");
+    setDeletingLead(lead);
+  }
+
+  function closeLeadDelete() {
+    if (!busy) setDeletingLead(null);
+  }
+
+  async function deleteLead() {
+    if (!deletingLead || busy) return;
+    setBusy(true);
+    setLeadDeleteError("");
+    try {
+      await deleteAdminPlacementLead(deletingLead.id);
+      // ponytail: List loads all results; refetch when pagination moves to the API.
+      setDeletedLeadIds(ids => [...ids, deletingLead.id]);
+      setLeadPage(Math.min(currentLeadPage, Math.max(1, Math.ceil((filteredLeads.length - 1) / 10))));
+      setDeletingLead(null);
+      setSelectedLeadId(null);
+      setMessage("Hasil Placement Test berhasil dihapus dari daftar.");
+      leadSearchInput.current?.focus();
+    } catch (cause) {
+      setLeadDeleteError(cause instanceof Error ? cause.message : "Hasil Placement Test gagal dihapus.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -199,7 +234,7 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
 
     </> : <AdminSection title="Hasil Placement Test" description="Daftar peserta yang telah menyelesaikan Placement Test.">
       <AdminFilterToolbar>
-        <label className="admin-field">Cari peserta<input type="search" placeholder="Nama, WhatsApp, target, atau rekomendasi" value={leadSearch} onChange={event => { setLeadSearch(event.target.value); setLeadPage(1); }} /></label>
+        <label className="admin-field">Cari peserta<input ref={leadSearchInput} type="search" placeholder="Nama, WhatsApp, target, atau rekomendasi" value={leadSearch} onChange={event => { setLeadSearch(event.target.value); setLeadPage(1); }} /></label>
       </AdminFilterToolbar>
       {leadsRequest.error && <p role="alert">{leadsRequest.error} <button type="button" className="button" onClick={leadsRequest.retry}>Coba Lagi</button></p>}
       <AdminDataTable
@@ -223,10 +258,14 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
         actions={{
           cell: lead => <div className={styles.actions}>
             <button type="button" className="button button-secondary" onClick={() => { setCopyMessage(""); setSelectedLeadId(lead.id); }}>Detail</button>
+            <button type="button" className={`button ${styles.deleteLeadButton}`} aria-label={`Hapus hasil ${lead.name || "peserta"}`} onClick={() => confirmLeadDelete(lead)}><LuTrash2 aria-hidden="true" />Hapus</button>
           </div>
         }}
       />
-      {filteredLeads.length > 10 && <div className={styles.bankFooter}><span role="status">Halaman {currentLeadPage} / {leadPages} · {filteredLeads.length} peserta</span><div className={styles.pagination}><button type="button" className="button button-secondary" disabled={currentLeadPage <= 1} onClick={() => setLeadPage(currentLeadPage - 1)}>Sebelumnya</button><button type="button" className="button button-secondary" disabled={currentLeadPage >= leadPages} onClick={() => setLeadPage(currentLeadPage + 1)}>Berikutnya</button></div></div>}
+      {leadsRequest.data && <div className={styles.bankFooter}>
+        <span role="status">{leadPages > 1 && `Halaman ${currentLeadPage} / ${leadPages} · `}{filteredLeads.length} peserta</span>
+        {leadPages > 1 && <div className={styles.pagination}><button type="button" className="button button-secondary" disabled={currentLeadPage <= 1} onClick={() => setLeadPage(currentLeadPage - 1)}>Sebelumnya</button><button type="button" className="button button-secondary" disabled={currentLeadPage >= leadPages} onClick={() => setLeadPage(currentLeadPage + 1)}>Berikutnya</button></div>}
+      </div>}
     </AdminSection>}
     </AdminTabs>
 
@@ -234,7 +273,7 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
       {previewId !== null && <AdminPlacementPreview settings={settings} questions={groupedRows} initialQuestionId={previewId} />}
     </AdminDialog>
 
-    <AdminDialog open={Boolean(selectedLead)} title="Detail Hasil Placement" close={close}>
+    <AdminDialog open={Boolean(selectedLead) && !deletingLead} title="Detail Hasil Placement" close={close}>
       {selectedLead && <div className={styles.deleteConfirmation}>
         <dl className="admin-user-detail">
           <div><dt>Nama Peserta</dt><dd>{selectedLead.name || "—"}</dd></div>
@@ -250,9 +289,28 @@ function PlacementEditor({ initial }: { initial: Awaited<ReturnType<typeof loadA
           <div><dt>Rekomendasi Program</dt><dd>{selectedLead.recommended_program?.title || "Belum tersedia"}</dd></div>
         </dl>
         <p role="status">{copyMessage}</p>
-        <div className={styles.actions}>
+        <div className={`${styles.actions} ${styles.leadDetailActions}`}>
+          <button type="button" className={`button ${styles.deleteLeadButton}`} onClick={() => confirmLeadDelete(selectedLead)}><LuTrash2 aria-hidden="true" />Hapus Hasil</button>
           <button type="button" className="button button-secondary" onClick={() => setSelectedLeadId(null)}>Tutup</button>
         </div>
+      </div>}
+    </AdminDialog>
+
+    <AdminDialog open={Boolean(deletingLead)} title={<span className={styles.deleteLeadTitle}><LuTrash2 aria-hidden="true" />Hapus Hasil Placement?</span>} close={closeLeadDelete} initialFocusRef={cancelLeadDelete} closeOnBackdrop={!busy}>
+      {deletingLead && <div className={styles.deleteConfirmation}>
+        <p>Hasil Placement Test peserta berikut akan dihapus dari daftar admin.</p>
+        <dl className="admin-user-detail">
+          <div><dt>Nama Peserta</dt><dd>{deletingLead.name || "—"}</dd></div>
+          <div><dt>Tanggal Pengerjaan (WIB)</dt><dd>{formatLeadDate(deletingLead.completed_at ?? deletingLead.date)}</dd></div>
+          <div><dt>Nilai Placement</dt><dd>{deletingLead.score != null ? `${deletingLead.score}%` : "—"}</dd></div>
+        </dl>
+        <p>Riwayat pengerjaan peserta tetap tersimpan.</p>
+        {leadDeleteError && <p role="alert">{leadDeleteError}</p>}
+        <div className={styles.actions}>
+          <button ref={cancelLeadDelete} type="button" className="button button-secondary" disabled={busy} onClick={closeLeadDelete}>Batal</button>
+          <button type="button" className={`button ${styles.confirmLeadDelete}`} disabled={busy} onClick={deleteLead}>{busy ? "Menghapus…" : "Hapus Hasil"}</button>
+        </div>
+        <span className="sr-only" role="status">{busy ? "Menghapus…" : ""}</span>
       </div>}
     </AdminDialog>
 

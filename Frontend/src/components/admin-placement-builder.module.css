@@ -32,6 +32,14 @@
 .deleteConfirmation { display: grid; gap: 16px; min-width: 0; }
 .deleteConfirmation p { margin: 0; overflow-wrap: anywhere; }
 .deleteConfirmation > .actions { justify-content: flex-end; }
+.deleteConfirmation > .leadDetailActions { justify-content: space-between; }
+.deleteLeadTitle { display: flex; align-items: center; gap: 10px; }
+.deleteLeadTitle svg { flex: 0 0 22px; color: #b42318; }
+:global(.admin-shell) .builder button.deleteLeadButton:global(.button) { color: #b42318; background: #fff; border: 1px solid #b42318; }
+:global(.admin-shell) .builder button.deleteLeadButton:global(.button):hover { background: #fff1f0; }
+:global(.admin-shell) .builder button.confirmLeadDelete:global(.button) { color: #fff; background: #b42318; border: 1px solid #b42318; }
+:global(.admin-shell) .builder button.confirmLeadDelete:global(.button):hover:not(:disabled) { background: #912018; }
+:global(.admin-shell) button.confirmLeadDelete:disabled { opacity: .65; cursor: not-allowed; }
 .deleteConfirmation button { flex-shrink: 0; white-space: nowrap; }
 :global(.admin-shell .admin-dialog-content):has(> .deleteConfirmation) { display: block; }
 .summary p { margin: 0; color: inherit; }

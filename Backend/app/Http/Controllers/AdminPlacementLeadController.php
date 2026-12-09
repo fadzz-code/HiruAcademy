@@ -10,7 +10,10 @@ class AdminPlacementLeadController extends Controller
 {
     public function index()
     {
-        return response()->json(['data' => PlacementAttempt::where('status', 'completed')->whereRaw("COALESCE(config_snapshot->>'preview', 'false') <> 'true'")->orderByDesc('completed_at')->orderByDesc('id')->get()->map(fn ($attempt) => [
+        return response()->json(['data' => PlacementAttempt::where('status', 'completed')
+            ->whereRaw("COALESCE(config_snapshot->>'preview', 'false') <> 'true'")
+            ->whereNotIn('id', DB::table('placement_lead_deletions')->select('placement_attempt_id'))
+            ->orderByDesc('completed_at')->orderByDesc('id')->get()->map(fn ($attempt) => [
             'id' => $attempt->id,
             'date' => ($attempt->completed_at ?? $attempt->started_at)->utc()->toISOString(),
             'started_at' => $attempt->started_at->utc()->toISOString(),
@@ -34,5 +37,17 @@ class AdminPlacementLeadController extends Controller
         DB::table('placement_lead_contacts')->upsert([['placement_attempt_id' => $attempt->id, 'status' => $data['status'], 'created_at' => now(), 'updated_at' => now()]], ['placement_attempt_id'], ['status', 'updated_at']);
 
         return response()->json(['data' => ['id' => $attempt->id, 'status' => $data['status']]]);
+    }
+
+    public function destroy(PlacementAttempt $attempt)
+    {
+        abort_if(($attempt->config_snapshot['preview'] ?? false) || $attempt->status !== 'completed', 404);
+
+        DB::table('placement_lead_deletions')->insertOrIgnore([
+            'placement_attempt_id' => $attempt->id,
+            'deleted_at' => now(),
+        ]);
+
+        return response()->noContent();
     }
 }
