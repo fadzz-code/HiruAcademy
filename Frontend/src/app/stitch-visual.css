@@ -6681,7 +6681,10 @@ video { height: auto; }
 .leaderboard-podium {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  /* Fixed steps preserve rank gaps while the shared bottom row grows with content. */
+  grid-template-rows: 40px 40px minmax(200px, auto);
+  align-items: stretch;
+  gap: 0 12px;
   margin: 0;
   padding: 44px 0 0;
   list-style: none;
@@ -6699,9 +6702,9 @@ video { height: auto; }
   overflow-wrap: anywhere;
   box-shadow: 0 6px 16px rgb(34 47 66 / 8%);
 }
-.leaderboard-podium > [value="1"] { --podium-light: #FFFBEC; grid-column: 2; grid-row: 1; }
-.leaderboard-podium > [value="2"] { --podium-light: #FAFBFD; grid-column: 1; grid-row: 1; margin-block-start: 24px; }
-.leaderboard-podium > [value="3"] { --podium-light: #FFF8F2; grid-column: 3; grid-row: 1; margin-block-start: 48px; }
+.leaderboard-podium > [value="1"] { --podium-light: #FFFBEC; grid-column: 2; grid-row: 1 / -1; }
+.leaderboard-podium > [value="2"] { --podium-light: #FAFBFD; grid-column: 1; grid-row: 2 / -1; }
+.leaderboard-podium > [value="3"] { --podium-light: #FFF8F2; grid-column: 3; grid-row: 3 / -1; }
 .leaderboard-podium > .current-user { box-shadow: inset 0 -3px var(--orange), 0 6px 16px rgb(34 47 66 / 8%); }
 .leaderboard-podium .leaderboard-podium-place { position: absolute; inset-inline: 0; inset-block-end: calc(100% + 8px); display: flex; justify-content: center; align-items: center; gap: 6px; color: var(--rank-ink); font-size: 22px; line-height: 28px; font-weight: 700; white-space: nowrap; }
 .leaderboard-podium .leaderboard-avatar { width: 52px; height: 52px; border: 2px solid var(--rank-border); font-size: 16px; }
@@ -6713,9 +6716,9 @@ video { height: auto; }
 .leaderboard-podium-score svg { color: var(--rank-ink); font-size: 16px; }
 .leaderboard-podium + .leaderboard-ranking { margin-block-start: 24px; }
 .leaderboard-ranking > h2 { margin: 0 0 12px; color: var(--navy); font-size: 16px; font-weight: 700; }
-@media (max-width: 639px) {
-  .leaderboard-podium { grid-template-columns: minmax(0, 1fr); row-gap: 44px; }
-  .leaderboard-podium > .dash-leaderboard-item { grid-area: auto; margin-block-start: 0; }
+@media (width < 640px) {
+  .leaderboard-podium { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: 44px; }
+  .leaderboard-podium > .dash-leaderboard-item { grid-area: auto; }
 }
 .leaderboard-self { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .mini-locked-dialog.leaderboard-rules { text-align: left; }
