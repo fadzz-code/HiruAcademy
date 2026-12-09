@@ -80,12 +80,13 @@ class CertificateIssuerSettingsTest extends TestCase
         }
     }
 
-    public function test_resource_uses_only_snapshot_and_safe_legacy_defaults(): void
+    public function test_resource_uses_signature_snapshot_and_safe_legacy_defaults(): void
     {
         $uri = $this->sanitize($this->png());
         $award = (new ProgramAchievement)->forceFill(['presentation_snapshot' => [
             'signature_data_url' => $uri, 'signature_position' => 'bottom-left',
         ]]);
+        $award->setRelation('user', new \App\Models\User(['name' => 'Student']));
         $resource = (new ProgramAchievementResource($award))->toArray(Request::create('/'));
         $this->assertSame($uri, $resource['presentation_snapshot']['signature_data_url']);
         $this->assertSame('bottom-left', $resource['presentation_snapshot']['signature_position']);

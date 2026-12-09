@@ -99,7 +99,7 @@ export function ProfileScreen({ access, programs }: { access: LearningAccess; pr
   const nameInput = useRef<HTMLInputElement>(null);
   const [nameEditRequest, setNameEditRequest] = useState(0);
   useEffect(() => {
-    if (!nameEditRequest) return;
+    if (!nameEditRequest && window.location.hash !== "#pengaturan") return;
     nameInput.current?.focus({ preventScroll: true });
     document.getElementById("pengaturan")?.scrollIntoView({ block: "start" });
   }, [nameEditRequest]);

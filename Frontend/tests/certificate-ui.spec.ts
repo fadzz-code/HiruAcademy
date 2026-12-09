@@ -5,7 +5,7 @@ const adminPath = "/api/admin/program-achievements";
 const studentPath = "/api/student/program-achievements";
 const name = "Sakura Tanaka " + "NamaSiswaSangatPanjang".repeat(5);
 const template = () => ({ program: { id: 1, code: "n5", name: "JLPT N5" }, settings: { automatic_enabled: true, title: "Template awal", description: "Deskripsi awal", background_image: null, presentation_version: 1 }, is_default: true });
-const achievement = () => ({ id: 71, program_id: 1, student_name_snapshot: name, program_name_snapshot: "JLPT N5", program_code_snapshot: "n5", learning_type_snapshot: "lms", presentation_snapshot: { title: "Sertifikat snapshot", description: "Deskripsi saat penerbitan", background_image: null, presentation_version: 1, issuer: "HIRU Academy" }, issued_at: "2026-10-20T12:00:00.000Z" });
+const achievement = () => ({ id: 71, program_id: 1, student_name_snapshot: "Nama saat terbit", certificate_name: name, program_name_snapshot: "JLPT N5", program_code_snapshot: "n5", learning_type_snapshot: "lms", presentation_snapshot: { title: "Sertifikat snapshot", description: "Deskripsi saat penerbitan", background_image: null, presentation_version: 1, issuer: "HIRU Academy" }, issued_at: "2026-10-20T12:00:00.000Z" });
 const paged = (data: unknown[]) => ({ data, meta: { current_page: 1, last_page: 1, total: data.length, per_page: 20 } });
 
 // Mock API only: unknown API calls fail closed; no Laravel or DB is used.
@@ -66,6 +66,7 @@ async function mockApi(page: Page, admin = false) {
     }
     if (path === `${adminPath}/1/preview` && method === "GET") return route.fulfill(state.previewError ? { status: 500, json: {} } : { json: { data: state.row } });
     if (path === `${studentPath}/71` && method === "GET") return route.fulfill({ json: { data: state.snapshots[0] } });
+    if (path === `${studentPath}/programs/1/status` && method === "GET") return route.fulfill({ json: { data: { eligible: true } } });
     if (path === `${studentPath}/programs/1/reconcile` && method === "POST") {
       if (state.publishOnReconcile && state.reconciliation.data) state.snapshots = [state.reconciliation.data];
       return route.fulfill({ json: state.reconciliation });
@@ -144,8 +145,11 @@ for (const width of [1440, 768, 390]) {
         return createObjectURL(blob);
       };
     });
+    await expect(page.getByRole("link", { name: "Ubah Nama di Profil", exact: true })).toHaveAttribute("href", "/profile#pengaturan");
+    state.snapshots[0].certificate_name = "HILMI Pebriana";
     const pendingDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "Unduh PDF", exact: true }).click();
+    await expect(page.getByRole("img", { name: "Sertifikat penyelesaian JLPT N5 — HILMI Pebriana", exact: true })).toBeVisible();
     const download = await pendingDownload;
     expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
     const downloadPath = await download.path();
