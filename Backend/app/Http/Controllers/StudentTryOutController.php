@@ -21,11 +21,19 @@ class StudentTryOutController extends Controller
             'program' => ['sometimes', ...TryOut::catalogRules()],
             'package' => ['sometimes', 'required', 'regex:/^[1-9][0-9]{0,17}$/D'],
         ]);
-        $items = TryOut::forCatalog($filters['program'] ?? null)->where('status', 'published')
+        $program = $filters['program'] ?? null;
+        $items = TryOut::forCatalog($program)->where('status', 'published')
             ->when(isset($filters['package']), fn ($query) => $query->whereKey($filters['package']))
             ->whereHas('program', fn ($query) => $access->scopePrograms($query, $request->user()))
             ->with(['program', 'collection'])
-            ->orderBy(TryOutCollection::select('sort_order')->whereColumn('try_out_collections.id', 'try_outs.collection_id'))
+            ->withCount([
+                'questions',
+                'questions as published_questions_count' => fn ($query) => $query->where('status', 'published'),
+            ])
+            ->when($program !== 'jlpt', fn ($query) => $query->orderBy(TryOutCollection::select('sort_order')
+                ->whereColumn('try_out_collections.id', 'try_outs.collection_id')
+                ->when($program === null, fn ($collection) => $collection->whereExists(Program::selectRaw('1')
+                    ->whereColumn('programs.id', 'try_outs.program_id')->where('family', '!=', 'jlpt')))))
             ->orderBy('sort_order')->orderBy('id')->get()
             ->values();
 

@@ -5738,6 +5738,25 @@ video { height: auto; }
 .tryout-catalog-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 4px; }
 .tryout-catalog-toolbar h2 { margin: 0; font-size: 27px; }
 .tryout-catalog > div:last-child { display: grid; gap: 12px; }
+.jlpt-tryout-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 640px) { .jlpt-tryout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .jlpt-tryout-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.jlpt-tryout-grid > .jlpt-tryout-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+}
+.jlpt-tryout-card > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.jlpt-tryout-level, .jlpt-tryout-card .tryout-status-badge { padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; }
+.jlpt-tryout-level { background: var(--navy); color: #fff; }
+.jlpt-tryout-card .tryout-status-badge { margin-inline-start: auto; }
+.jlpt-tryout-card h2 { margin: 0; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
+.jlpt-tryout-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; }
+.jlpt-tryout-meta li, .jlpt-tryout-locked { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+.jlpt-tryout-meta svg, .jlpt-tryout-locked svg { flex: none; width: 16px; height: 16px; }
+.jlpt-tryout-grid > .jlpt-tryout-card footer { gap: 8px; margin-top: auto; padding: 0; border: 0; }
 .tryout-card { display: grid; grid-template-columns: 44px minmax(0, 1fr) 180px; align-items: stretch; min-height: 190px; border: 1px solid var(--line); border-radius: 14px; background: #fff; overflow: hidden; }
 .tryout-card:hover { border-color: #efbd96; }
 .tryout-card-number { display: grid; place-items: center; align-self: start; width: 32px; height: 32px; margin: 24px 0 0 16px; border: 1px solid var(--line); border-radius: 50%; color: var(--muted); font-size: 10px; font-weight: 800; }

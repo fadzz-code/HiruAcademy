@@ -43,7 +43,8 @@ async function createPackage(page: Page, title: string, name: string, sessions: 
   if (sessions > 1) await form.getByLabel(/Durasi istirahat/).fill("1");
   await form.getByLabel("Skor maksimal", { exact: true }).fill(String(points));
   await form.getByLabel("Nilai minimum lulus keseluruhan").fill("1");
-  await form.getByLabel("Tahun/Koleksi").selectOption({ label: `Try Out ${year}` });
+  if (title === "Try Out JLPT") await expect(form.getByLabel("Tahun/Koleksi")).toHaveCount(0);
+  else await form.getByLabel("Tahun/Koleksi").selectOption({ label: `Try Out ${year}` });
   await form.getByRole("button", { name: "Buat & Buka Builder" }).click();
   await page.getByRole("button", { name: "OK", exact: true }).click();
 }
@@ -205,11 +206,7 @@ test("program catalogs, shared builder and student attempts (real Laravel)", asy
   }
   await saveAndPublish(page, "Try Out", names.jlpt);
   await expect(page.getByRole("row").filter({ hasText: names.single })).toHaveCount(0);
-  await page.goto("/admin/try-out/ssw");
-  await page.getByRole("button", { name: `Pengaturan Tahun ${year}` }).click();
-  await page.getByRole("button", { name: "Hapus Koleksi", exact: true }).click();
-  await expect(page.getByText(/Koleksi dipakai program lain/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Hapus Semua" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Tambah Tahun" })).toHaveCount(0);
 
   const studentContext = await browser.newContext({ viewport: page.viewportSize()!, isMobile: mobile, hasTouch: mobile, baseURL: "http://localhost:3020", locale: "id-ID", timezoneId: "Asia/Jakarta" });
   const student = await studentContext.newPage();
@@ -282,16 +279,21 @@ test("program catalogs, shared builder and student attempts (real Laravel)", asy
 
   studentMenu = await studentNav(member, mobile);
   await studentMenu.getByRole("link", { name: "Try Out JLPT", exact: true }).click();
-  await member.getByRole("article").filter({ has: member.getByRole("heading", { name: `Try Out ${year}` }) }).getByRole("button", { name: "Lihat Try Out" }).click();
+  await expect(member.getByRole("heading", { name: names.jlpt, exact: true })).toBeVisible();
+  await expect(member.getByRole("button", { name: "Lihat Try Out" })).toHaveCount(0);
   await expect(member.getByRole("heading", { name: names.double })).toHaveCount(0);
-  await member.getByRole("combobox", { name: "Level" }).selectOption("N5");
+  const level = member.getByRole("combobox", { name: "Level" });
+  await expect(level.getByRole("option")).toHaveText(["Semua Level", "N5", "N4", "N3", "N2", "N1"]);
+  await level.selectOption("N4");
+  await expect(member.getByRole("heading", { name: names.jlpt, exact: true })).toHaveCount(0);
+  await level.selectOption("N5");
   await openExam(member, names.jlpt);
   await start(member);
   await expect(member.getByRole("radio")).toHaveCount(4);
   await openMobileNavigator(member);
   await member.getByRole("button", { name: "Keluar Sesi", exact: true }).click();
   await member.getByRole("dialog").getByRole("button", { name: "Keluar Sesi", exact: true }).click();
-  await expect(member).toHaveURL(/\/tryout\?.*collection=/);
+  await expect(member).toHaveURL(/\/tryout\?(?:membership=lms&)?level=N5$/);
   await memberContext.close();
   expect(errors).toEqual([]);
 });

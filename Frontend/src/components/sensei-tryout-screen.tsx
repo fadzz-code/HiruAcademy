@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { StudentNavigation } from "@/components/student-navigation";
 import { StudentTopbar } from "@/components/student-topbar";
-import { LuArrowRight, LuCalendarDays, LuLockKeyhole } from "react-icons/lu";
+import { LuArrowRight, LuCalendarDays, LuClock, LuFileText, LuLayers3, LuLockKeyhole } from "react-icons/lu";
 import { useRouter, useSearchParams } from "next/navigation";
 import { findTryOutCatalogProgram, isSswTryOutProgram, tryOutCatalogPath, type TryOutProgram } from "@/lib/tryout-programs";
 import type { StudentBreadcrumbItem } from "@/components/student-breadcrumb";
@@ -19,6 +19,13 @@ import { normalizeTryOutDurations, tryOutTimingSessions, type AttemptResult } fr
 const collectionKey = (item: TryOut) => item.collection ? String(item.collection.id) : "other";
 const historyDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const collectionTitle = (collection: TryOut["collection"]) => collection ? `Try Out ${collection.year}` : "Try Out Lainnya";
+const jlptLevels = ["N5", "N4", "N3", "N2", "N1"];
+
+function estimatedMinutes(item: TryOut, sessions: number) {
+  if (!item.session_duration_minutes || item.break_duration_minutes == null) return item.duration_minutes;
+  return Object.values(normalizeTryOutDurations(item.session_duration_minutes)).reduce((total, minutes) => total + minutes, 0)
+    + item.break_duration_minutes * Math.max(0, sessions - 1);
+}
 
 type TryOut = { program_name?: string; session_count?: number; collection?: { id: number; year: number; sort_order: number } | null; session_duration_minutes?: Record<string, number> | null; break_duration_minutes?: number | null; duration_minutes?: number | null; question_count?: number; published_question_count?: number; access_type?: "free" | "membership"; can_access?: boolean; id: number; program_id: number; level: string; title: string; max_score: number; section_passing_score: number; total_passing_score: number | null; sessions: Record<string, string> };
 export function SenseiTryoutScreen({ membership = "sensei", kind = "tryout", programSegment = "", programs = [] }: { membership?: "free" | "lms" | "sensei"; kind?: "tryout" | "checkpoint"; programSegment?: string; programs?: TryOutProgram[] }) {
@@ -26,6 +33,7 @@ export function SenseiTryoutScreen({ membership = "sensei", kind = "tryout", pro
   const scope = checkpoint ? undefined : findTryOutCatalogProgram(programs, programSegment);
   const title = checkpoint ? "Checkpoint" : scope?.label ?? "Try Out";
   const programScope = scope?.scope;
+  const jlpt = programScope === "jlpt";
   const endpoint = checkpoint ? "/api/student/checkpoint-packages" : "/api/student/try-outs";
   const catalogUrl = checkpoint ? endpoint : programScope ? `${endpoint}?program=${encodeURIComponent(programScope)}` : "";
   const loadCatalog = useCallback((signal: AbortSignal) => catalogUrl ? apiRequest<{ data: TryOut[] }>(catalogUrl, { signal }).then(response => response.data) : Promise.resolve([]), [catalogUrl]);
@@ -61,18 +69,17 @@ export function SenseiTryoutScreen({ membership = "sensei", kind = "tryout", pro
     if (legacySegment) router.replace(`${tryOutCatalogPath("/tryout", legacySegment)}?${params}`);
   }, [legacySegment, params, router]);
   const groups = new Map<string, TryOut[]>();
-  if (!checkpoint) for (const item of catalog.data ?? []) {
+  if (!checkpoint && !jlpt) for (const item of catalog.data ?? []) {
     const key = collectionKey(item);
     const items = groups.get(key);
     if (items) items.push(item);
     else groups.set(key, [item]);
   }
-  const groupKey = active && !checkpoint ? collectionKey(active) : params.get("collection");
+  const groupKey = jlpt ? null : active && !checkpoint ? collectionKey(active) : params.get("collection");
   const group = !checkpoint && groupKey ? groups.get(groupKey) : undefined;
   const groupCollection = group?.[0].collection;
-  const levels = new Map((group ?? []).map(item => [item.level.toUpperCase(), item.program_name ?? item.level]));
   const selectedLevel = params.get("level") ?? "";
-  const level = programScope === "jlpt" && levels.has(selectedLevel) ? selectedLevel : "";
+  const level = jlpt && jlptLevels.includes(selectedLevel) ? selectedLevel : "";
   const loadHistory = useCallback((signal: AbortSignal) => active && active.can_access !== false ? apiRequest<{ data: { best_score: number | null; attempts: { id: number; status: string; completed_at?: string | null; result?: AttemptResult | null; timing_mode?: string; expires_at?: string | null; server_now?: string }[] } }>(`${endpoint}/${active.id}/history`, { signal }).then(response => response.data) : Promise.resolve({ best_score: null, attempts: [] }), [active, endpoint]);
   const history = useLearningRequest(loadHistory, `tryout-history-${active?.id ?? ""}-${historyRevision}`);
   const resumable = history.data?.attempts.find(item => item.status === "in_progress" && ((!checkpoint && item.timing_mode === "per_session") || item.expires_at === null || (item.expires_at && item.server_now && Date.parse(item.expires_at) > Date.parse(item.server_now))));
@@ -112,6 +119,44 @@ export function SenseiTryoutScreen({ membership = "sensei", kind = "tryout", pro
     {resumable && <div className="tryout-resume-notice"><p>Ada {title} yang masih aktif. Lanjutkan untuk memakai jawaban dan waktu yang tersimpan, atau mulai attempt baru.</p><button className="button button-secondary" type="button" disabled={busy} onClick={() => openAttempt(resumable.id)}>Lanjutkan {title}</button></div>}
     {completed.length > 0 && <details><summary>Riwayat Try Out</summary><ul>{completed.map(item => <li key={item.id}><button className="button button-secondary" type="button" disabled={busy} onClick={() => openAttempt(item.id)}>{item.completed_at ? historyDate.format(new Date(item.completed_at)) : `Pengerjaan ${item.id}`} · {item.result?.earned} / {item.result?.max} poin{item.result?.sessions?.length ? ` · ${item.result.sessions.length} ${item.result.sessions.some(session => session.code === "session_1") ? "sesi" : "bagian penilaian"}` : ""}</button></li>)}</ul></details>}
   </> : undefined} path={`${endpoint}/${active.id}/attempts`} domain={kind} title={active.title} resultContext={{ level: active.level, bestScore: history.data?.best_score ?? null }} className="tryout-runner tryout-clean-focus" onComplete={refreshHistory} onResultViewChange={checkpoint ? undefined : setShowResult} onBack={backToList} /></div>;
+  if (jlpt) {
+    const packages = catalog.data?.filter(item => !level || item.level.toUpperCase() === level);
+    const resolvingLegacy = legacyLink && (legacy.loading || Boolean(legacySegment));
+    const loading = catalog.loading || resolvingLegacy;
+    return <div className="sensei-tryout">
+      <header className="tryout-page-header"><div><h1>{title}</h1><p>Pilih paket simulasi sesuai level JLPT.</p></div>
+        <label className="tryout-level-select">Level<select value={level} onChange={event => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("collection");
+          if (event.target.value) url.searchParams.set("level", event.target.value);
+          else url.searchParams.delete("level");
+          window.history.replaceState(null, "", url);
+        }}><option value="">Semua Level</option>{jlptLevels.map(code => <option key={code} value={code}>{code}</option>)}</select></label>
+      </header>
+      {catalog.error && <p role="alert">{catalog.error} <button type="button" onClick={catalog.retry}>Coba Lagi</button></p>}
+      {loading && <LoadingSkeleton variant="cards" label="Memuat paket Try Out…" />}
+      {!loading && catalog.data && packageId && <p role="status">Paket Try Out tidak tersedia.</p>}
+      {!loading && packages?.length === 0 && <p role="status">{level ? `Tidak ada paket Try Out untuk ${level}.` : "Belum ada paket Try Out JLPT yang dipublikasikan."}</p>}
+      {!loading && packages && packages.length > 0 && <section className="jlpt-tryout-grid" aria-label="Paket Try Out JLPT">
+        {packages.map(item => {
+          const sessions = item.session_count ?? tryOutTimingSessions.length;
+          const minutes = estimatedMinutes(item, sessions);
+          const questions = item.published_question_count ?? item.question_count;
+          const locked = item.can_access === false;
+          return <article className="tryout-card jlpt-tryout-card" key={item.id}>
+            <header><span className="jlpt-tryout-level">JLPT {item.level.toUpperCase()}</span><span className="tryout-status-badge status-tersedia">{item.access_type === "free" ? "Gratis" : "Membership"}</span></header>
+            <h2>{item.title}</h2>
+            <ul className="jlpt-tryout-meta">
+              <li><LuLayers3 aria-hidden="true" />{sessions} sesi</li>
+              {questions != null && <li><LuFileText aria-hidden="true" />{questions} soal</li>}
+              {minutes != null && <li><LuClock aria-hidden="true" />Perkiraan {minutes} menit</li>}
+            </ul>
+            <footer>{locked ? <><span className="jlpt-tryout-locked"><LuLockKeyhole aria-hidden="true" />Terkunci</span><Link className="button button-primary" href={`/renewal?target=${encodeURIComponent(item.level)}&plan=lms`}>Upgrade Membership</Link></> : <button className="button button-primary" type="button" onClick={() => navigate(null, item)}>Mulai Try Out</button>}</footer>
+          </article>;
+        })}
+      </section>}
+    </div>;
+  }
   if (!checkpoint && !group) return <div className="sensei-tryout">
     <header className="tryout-page-header"><div><h1>{title}</h1><p>Pilih koleksi untuk melihat paket simulasi.</p></div></header>
     {catalog.error && <p role="alert">{catalog.error} <button type="button" onClick={catalog.retry}>Coba Lagi</button></p>}
@@ -128,13 +173,8 @@ export function SenseiTryoutScreen({ membership = "sensei", kind = "tryout", pro
       </article>;
     })}</section>
   </div>;
-  const packages = checkpoint ? catalog.data : group?.filter(item => !level || item.level.toUpperCase() === level);
-  return <div className="sensei-tryout"><header className="tryout-page-header"><div><h1>{title}</h1><p>{checkpoint ? "Simulasikan ujian sebelum ujian sebenarnya." : collectionTitle(groupCollection)}</p></div>{programScope === "jlpt" && <label className="tryout-level-select">Level<select value={level} onChange={event => {
-    const url = new URL(window.location.href);
-    if (event.target.value) url.searchParams.set("level", event.target.value);
-    else url.searchParams.delete("level");
-    window.history.replaceState(null, "", url);
-  }}><option value="">Semua Level</option>{Array.from(levels, ([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>}</header>{catalog.error && <p role="alert">{catalog.error}<button type="button" onClick={catalog.retry}>Coba Lagi</button></p>}{!catalog.data && !catalog.error && <LoadingSkeleton variant="list" label="Memuat…" />}<section className="tryout-catalog"><div className="tryout-catalog-toolbar"><h2>Simulasi yang tersedia</h2></div><div>{packages?.length === 0 && <p role="status">{checkpoint ? `Belum ada ${title} yang dipublikasikan.` : "Tidak ada paket Try Out untuk program ini."}</p>}{packages?.map((item, index) => {
+  const packages = checkpoint ? catalog.data : group;
+  return <div className="sensei-tryout"><header className="tryout-page-header"><div><h1>{title}</h1><p>{checkpoint ? "Simulasikan ujian sebelum ujian sebenarnya." : collectionTitle(groupCollection)}</p></div></header>{catalog.error && <p role="alert">{catalog.error}<button type="button" onClick={catalog.retry}>Coba Lagi</button></p>}{!catalog.data && !catalog.error && <LoadingSkeleton variant="list" label="Memuat…" />}<section className="tryout-catalog"><div className="tryout-catalog-toolbar"><h2>Simulasi yang tersedia</h2></div><div>{packages?.length === 0 && <p role="status">{checkpoint ? `Belum ada ${title} yang dipublikasikan.` : "Tidak ada paket Try Out untuk program ini."}</p>}{packages?.map((item, index) => {
     const count = checkpoint ? Object.keys(item.sessions).length : item.session_count ?? tryOutTimingSessions.length;
     const breaks = Math.max(0, count - 1);
     return <article className="tryout-card" key={item.id}><div className="tryout-card-number">{String(index + 1).padStart(2, "0")}</div><div className="tryout-card-main"><header className="tryout-card-header"><h3>{item.title}</h3><span className="tryout-status-badge status-tersedia">{item.can_access === false ? "TERKUNCI" : "TERSEDIA"} {"\u00b7"} {item.access_type === "free" ? "GRATIS" : "MEMBERSHIP"}</span></header><div className="tryout-card-meta"><span>{item.program_name ?? item.level.toUpperCase()} {"\u00b7"} {count} sesi{item.published_question_count != null ? ` \u00b7 ${item.published_question_count} soal` : ""}{!checkpoint && item.session_duration_minutes && item.break_duration_minutes != null ? ` \u00b7 Perkiraan ${Object.values(normalizeTryOutDurations(item.session_duration_minutes)).reduce((total, minutes) => total + minutes, 0) + item.break_duration_minutes * breaks} menit${breaks ? ` termasuk ${breaks} kali istirahat` : ""}` : item.duration_minutes != null ? ` \u00b7 ${item.duration_minutes} menit` : ""}</span></div></div><footer>{item.can_access === false ? <><Link className="button button-primary" href={`/renewal?target=${encodeURIComponent(item.level)}&plan=${checkpoint ? "sensei" : "lms"}`}>Upgrade Membership</Link></> : <button className="button button-primary" type="button" onClick={() => navigate(groupKey, item)}>Mulai {checkpoint ? title : "Try Out"}</button>}</footer></article>; })}</div></section></div>;

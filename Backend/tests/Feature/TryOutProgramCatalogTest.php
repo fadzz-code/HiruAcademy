@@ -38,6 +38,44 @@ class TryOutProgramCatalogTest extends TestCase
             ->assertCreated()->assertJsonPath('data.session_format', 'flexible');
     }
 
+    public function test_flat_jlpt_catalog_lists_and_orders_packages_across_years(): void
+    {
+        $this->seed(ProgramSeeder::class);
+        $admin = new User(array_diff_key(User::factory()->raw(), ['status' => true]));
+        $admin->forceFill(['role' => 'admin', 'account_status' => 'active'])->save();
+        $student = new User(array_diff_key(User::factory()->raw(), ['status' => true]));
+        $student->forceFill(['role' => 'student', 'account_status' => 'active'])->save();
+        $n5 = Program::where('code', 'n5')->sole();
+        $n4 = Program::where('code', 'n4')->sole();
+        $early = TryOutCollection::create(['year' => 2098, 'sort_order' => 1]);
+        $late = TryOutCollection::create(['year' => 2099, 'sort_order' => 2]);
+        $first = TryOut::create(['title' => 'Earlier year', 'program_id' => $n5->id, 'collection_id' => $early->id, 'sort_order' => 1]);
+        $second = TryOut::create(['title' => 'Later year', 'program_id' => $n4->id, 'collection_id' => $late->id, 'sort_order' => 2]);
+        $base = '/api/admin/try-outs';
+
+        $this->actingAs($admin);
+        $new = $this->postJson($base, ['title' => 'No year', 'program_id' => $n5->id, 'sort_order' => 1])
+            ->assertCreated()->assertJsonPath('data.collection_id', null)->json('data.id');
+        $draft = $this->postJson($base, ['title' => 'Draft', 'program_id' => $n4->id])
+            ->assertCreated()->assertJsonPath('data.status', 'draft')->json('data.id');
+        $this->patchJson("$base/{$second->id}", ['title' => 'Later year edited', 'sort_order' => 1])
+            ->assertOk()->assertJsonPath('data.collection_id', $late->id);
+        $this->assertSame(2, TryOut::findOrFail($new)->sort_order);
+        $this->assertSame($early->id, $first->fresh()->collection_id);
+
+        $published = [$second->id, $new, $first->id];
+        $fixtureIds = [...$published, $draft];
+        $adminRows = $this->getJson("$base?program=jlpt")->assertOk()->json('data');
+        $this->assertSame($fixtureIds, collect($adminRows)->pluck('id')->intersect($fixtureIds)->values()->all());
+
+        TryOut::whereKey($published)->update(['status' => 'published']); // Catalog fixtures do not need runnable exams.
+        $this->actingAs($student);
+        foreach (['?program=jlpt', ''] as $query) {
+            $studentRows = $this->getJson('/api/student/try-outs'.$query)->assertOk()->json('data');
+            $this->assertSame($published, collect($studentRows)->pluck('id')->intersect($fixtureIds)->values()->all());
+        }
+    }
+
     public function test_shared_collection_counts_and_deletion_stay_in_program_scope(): void
     {
         $this->seed(ProgramSeeder::class);
@@ -58,7 +96,8 @@ class TryOutProgramCatalogTest extends TestCase
         $confirmation = $this->getJson("$base/{$collection->id}/deletion-summary?program=$scope")
             ->assertOk()->assertJsonPath('data.shared', false)->json('data');
         unset($confirmation['shared']);
-        $jlptPackage = $packages->save(['title' => 'JLPT', 'program_id' => $jlpt->id, 'collection_id' => $collection->id]);
+        // Model the stored legacy assignment without modifying the global JLPT order.
+        $jlptPackage = TryOut::create(['title' => 'JLPT', 'program_id' => $jlpt->id, 'collection_id' => $collection->id, 'sort_order' => 1]);
 
         $this->getJson("$base?program=$scope")->assertOk()->assertJsonFragment(['id' => $collection->id, 'package_count' => 1]);
         $this->getJson("/api/admin/try-outs?program=$scope&collection={$collection->id}")

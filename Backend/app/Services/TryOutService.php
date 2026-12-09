@@ -46,8 +46,9 @@ class TryOutService
 
     private function packageOrderGroup(?int $collection, Program $program): Builder
     {
-        return TryOut::where('collection_id', $collection)
-            ->forCatalog(self::format($program) === 'jlpt' ? 'jlpt' : (string) $program->id);
+        return self::format($program) === 'jlpt'
+            ? TryOut::forCatalog('jlpt')
+            : TryOut::forCatalog((string) $program->id)->where('collection_id', $collection);
     }
 
     public static function normalizeTiming(array $durations): array
@@ -165,8 +166,10 @@ class TryOutService
             }
             $model->save();
             if ($collections) {
-                $moved = $previousProgram && ($previousCollection !== $model->collection_id
-                    || ($previousProgram->id !== $program->id && (self::format($previousProgram) !== 'jlpt' || self::format($program) !== 'jlpt')));
+                $jlpt = self::format($program) === 'jlpt';
+                $wasJlpt = $previousProgram && self::format($previousProgram) === 'jlpt';
+                $moved = $previousProgram && ($wasJlpt !== $jlpt
+                    || (! $jlpt && ($previousCollection !== $model->collection_id || $previousProgram->id !== $program->id)));
                 if ($moved) {
                     $this->orderCatalog($this->packageOrderGroup($previousCollection, $previousProgram));
                 }

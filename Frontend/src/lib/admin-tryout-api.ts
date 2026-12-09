@@ -123,7 +123,7 @@ function adminTryOutError(cause: unknown, item?: AdminAssessment) {
   if (cause.status >= 500) return `Permintaan ${title} gagal di server. Coba lagi; jika tetap gagal, hubungi pengelola server.`;
   return cause.message;
 }
-async function saveAdminTryOut(item: AdminTryOut, baseline?: AdminTryOut) {
+async function saveAdminTryOut(item: AdminTryOut, baseline?: AdminTryOut, includeCollection = false) {
   const existing = /^\d+$/.test(item.id);
   if (kind === "tryout" && existing && (!(baseline ?? item).studioRevision || !Array.isArray(item.questions) || !Array.isArray(item.passages))) {
     throw new Error("Detail paket Try Out tidak lengkap. Buka kembali paket sebelum menyimpan.");
@@ -144,7 +144,7 @@ async function saveAdminTryOut(item: AdminTryOut, baseline?: AdminTryOut) {
   const images = kind === "tryout" && item.builderCapabilities?.images === true;
   if (images && [...item.questions, ...item.passages ?? []].some(content => assessmentImageError(content))) throw new Error("Isi teks alternatif gambar dan pilih posisi gambar yang valid sebelum menyimpan.");
   const path = `${endpoint}${existing ? `/${item.id}` : ""}`;
-  const settings = { access_type: item.accessType ?? "membership", program_id: program.id, title: item.title, max_score: Number(item.maxScore), sort_order: Number(item.order), ...(item.sessionPassingScores !== undefined ? { session_passing_scores: item.sessionPassingScores } : {}), status: item.status.toLowerCase(), ...(kind === "tryout" ? { collection_id: item.collectionId ?? null, session_duration_minutes: Object.fromEntries(assessmentTimingKeys(item).map(session => [session, Number(item.sessionDurationMinutes![session])])), session_count: item.sessionFormat === "flexible" ? item.sessionCount ?? 1 : 3, break_duration_minutes: assessmentTimingKeys(item).length === 1 ? 0 : Number(item.breakDurationMinutes) } : { duration_minutes: item.duration === "" ? null : Number(item.duration) }), total_passing_score: item.passingScore === "" ? null : Number(item.passingScore) };
+  const settings = { access_type: item.accessType ?? "membership", program_id: program.id, title: item.title, max_score: Number(item.maxScore), sort_order: Number(item.order), ...(item.sessionPassingScores !== undefined ? { session_passing_scores: item.sessionPassingScores } : {}), status: item.status.toLowerCase(), ...(kind === "tryout" ? { ...(includeCollection ? { collection_id: item.collectionId ?? null } : {}), session_duration_minutes: Object.fromEntries(assessmentTimingKeys(item).map(session => [session, Number(item.sessionDurationMinutes![session])])), session_count: item.sessionFormat === "flexible" ? item.sessionCount ?? 1 : 3, break_duration_minutes: assessmentTimingKeys(item).length === 1 ? 0 : Number(item.breakDurationMinutes) } : { duration_minutes: item.duration === "" ? null : Number(item.duration) }), total_passing_score: item.passingScore === "" ? null : Number(item.passingScore) };
   const id = existing ? item.id : String((await apiRequest<{ data: Assessment }>(path, { method: "POST", body: JSON.stringify({ ...settings, status: "draft" }) })).data.id);
   const revision = existing ? baseline?.studioRevision ?? item.studioRevision : (await apiRequest<{ data: Assessment }>(`${endpoint}/${id}`)).data.studio_revision;
   const { data } = await apiRequest<{ data: Assessment }>(`${endpoint}/${id}/studio`, { method: "PUT", body: JSON.stringify({
