@@ -37,13 +37,22 @@ export function LeaderboardRules() {
   </>;
 }
 
-export function LeaderboardRows({ entries }: { entries: StudentLeaderboardEntry[] }) {
-  return <ol className="dash-leaderboard-list leaderboard-rows">{entries.map(row => <li key={row.user_id} value={row.rank} className={`dash-leaderboard-item${row.is_current_user ? " current-user" : ""}`}>
-    <span className="dash-rank-badge">{row.rank === 1 ? <LuTrophy aria-hidden="true" /> : row.rank <= 3 ? <LuMedal aria-hidden="true" /> : null}{row.rank}</span>
-    <StudentAvatar name={row.name} url={row.avatar_url} className="leaderboard-avatar" />
-    <div className="dash-leaderboard-info"><strong>{row.name}{row.is_current_user && " (Kamu)"}</strong><small>{categories[row.category]} · {row.streak_days} Hari Streak</small></div>
-    <strong className="leaderboard-xp">{row.total_xp.toLocaleString("id-ID")} XP</strong>
-  </li>)}</ol>;
+export function LeaderboardRows({ entries, compact = false }: { entries: StudentLeaderboardEntry[]; compact?: boolean }) {
+  return <ol className={`dash-leaderboard-list leaderboard-rows${compact ? " leaderboard-rows-compact" : ""}`}>{entries.map(row => {
+    const membership = categories[row.category];
+    const xp = <strong className="leaderboard-xp">{row.total_xp.toLocaleString("id-ID")} XP</strong>;
+    return <li key={row.user_id} value={row.rank} className={`dash-leaderboard-item${row.is_current_user ? " current-user" : ""}`}>
+      <span className="dash-rank-badge">{row.rank === 1 ? <LuTrophy aria-hidden="true" /> : row.rank <= 3 ? <LuMedal aria-hidden="true" /> : null}{row.rank}</span>
+      <StudentAvatar name={row.name} url={row.avatar_url} className="leaderboard-avatar" />
+      {compact ? <>
+        <div className="dash-leaderboard-info"><strong>{row.name}</strong>{row.is_current_user && <small>Kamu</small>}</div>
+        <div className="leaderboard-row-stats"><small>{membership} · {row.streak_days} hari</small>{xp}</div>
+      </> : <>
+        <div className="dash-leaderboard-info"><strong>{row.name}{row.is_current_user && " (Kamu)"}</strong><small>{membership} · {row.streak_days} Hari Streak</small></div>
+        {xp}
+      </>}
+    </li>;
+  })}</ol>;
 }
 
 function LeaderboardPodium({ entries }: { entries: StudentLeaderboardEntry[] }) {

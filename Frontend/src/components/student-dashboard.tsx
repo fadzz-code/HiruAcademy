@@ -167,7 +167,7 @@ export function StudentDashboard({
               </div>
               {!leaderboard.data && !leaderboard.error && <LoadingSkeleton variant="ranking" rows={5} label="Memuat leaderboard…" />}
               {leaderboard.error && <p role="alert">{leaderboard.error} <button type="button" className="button button-secondary" onClick={leaderboard.retry}>Coba Lagi</button></p>}
-              {leaderboard.data && <>{leaderboard.data.entries.length === 0 && <p role="status">Belum ada data untuk ditampilkan.</p>}<LeaderboardRows entries={leaderboard.data.entries.filter(row => row.rank <= 5)} /></>}
+              {leaderboard.data && <>{leaderboard.data.entries.length === 0 && <p role="status">Belum ada data untuk ditampilkan.</p>}<LeaderboardRows compact entries={leaderboard.data.entries.filter(row => row.rank <= 5)} /></>}
             </section>
           </div>
 
