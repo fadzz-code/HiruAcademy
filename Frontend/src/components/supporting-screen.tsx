@@ -48,16 +48,19 @@ function EmptySupportingScreen({ kind }: { kind: SupportingKind }) {
 }
 
 
+const renewalLevelOrder = new Map(["dasar", "n5", "n4", "n3", "n2", "n1"].map((code, index) => [code, index] as const));
+
 function RenewalScreen({ membership, access, programs, targetProgram, targetPlan, invoiceId }: Props) {
   const isFree = membership === "free";
-  const ownedPrograms = programs.filter(item => access.source_grants.some(grant => grant.program_code === item.code));
-  const recommendedPrograms = [...ownedPrograms, ...programs.filter(item => !ownedPrograms.includes(item))];
-
   const requested = commercialCode(targetProgram ?? "");
   const initialProgram = programs.find(item => commercialCode(item.code) === requested)?.code
-    ?? recommendedPrograms[0]?.code
+    ?? programs.find(item => access.source_grants.some(grant => grant.program_code === item.code))?.code
     ?? programs[0]?.code
     ?? "";
+
+  // Stable sort keeps the backend's sort_order for programs outside the main levels.
+  const displayPrograms = [...programs].sort((a, b) =>
+    (renewalLevelOrder.get(a.code) ?? renewalLevelOrder.size) - (renewalLevelOrder.get(b.code) ?? renewalLevelOrder.size));
 
   const [program, setProgram] = useState(initialProgram);
   const [plan, setPlan] = useState<"lms" | "sensei">(targetPlan ?? "lms");
@@ -147,10 +150,10 @@ function RenewalScreen({ membership, access, programs, targetProgram, targetPlan
         <section className="renewal-step-section">
           <div className="renewal-step-header">
             <h2>Pilih Program / Level</h2>
-            <p>Membership milik siswa ditampilkan lebih dahulu; program lain merupakan pembelian baru.</p>
+            <p>Pilih program atau level yang ingin kamu ikuti atau perpanjang.</p>
           </div>
           <div className="renewal-program-grid">
-            {(recommendedPrograms.length > 0 ? recommendedPrograms : programs).map(item => (
+            {displayPrograms.map(item => (
               <button
                 key={item.id}
                 type="button"
